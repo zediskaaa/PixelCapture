@@ -218,8 +218,21 @@ void Webcam::readCamera(const std::wstring& id) {
         logInfo("Webcam opened: {}x{}, {:.0f} pictures per second", w, h, best >= 0 ? modes[size_t(best)].fps : 0.0);
         ComPtr<IAMCameraControl> control;
         source.As(&control);
+        // Reopened after a change of settings, the camera still has its good exposure: no need to wait.
+        static std::mutex lastMutex;
+        static std::wstring lastId;
+        static ULONGLONG lastClosed = 0;
+        {
+            std::lock_guard lock(lastMutex);
+            if (lastClosed && lastId == id && GetTickCount64() - lastClosed < 3000) control.Reset();
+        }
         ExposureWaker waker(control);  // restores the camera before it is closed
         readLoop(reader.Get(), {int(w), int(h)}, waker);
+        if (waker.done()) {
+            std::lock_guard lock(lastMutex);
+            lastId = id;
+            lastClosed = GetTickCount64();
+        }
     }
 }
 

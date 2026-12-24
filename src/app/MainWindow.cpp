@@ -163,7 +163,7 @@ void MainWindow::buildTray() {
     trayRecord_ = trayMenu_->addAction(tr("Start recording"), &controller_, &Controller::toggleRecording);
     trayPause_ = trayMenu_->addAction(tr("Pause"), &controller_, &Controller::togglePause);
     trayShot_ = trayMenu_->addAction(tr("Take screenshot"), this, &MainWindow::takeScreenshot);
-    trayCamera_ = trayMenu_->addAction(tr("Turn on virtual camera"), this, [this] { controller_.setCameraOn(!controller_.cameraOn()); });
+    trayCamera_ = trayMenu_->addAction(tr("Start virtual camera"), this, [this] { controller_.setCameraOn(!controller_.cameraOn()); });
     trayMenu_->addSeparator();
     trayMenu_->addAction(tr("Open PixelCapture"), this, &MainWindow::bringToFront);
     trayMenu_->addAction(tr("Quit"), this, &MainWindow::quit);
@@ -250,7 +250,7 @@ void MainWindow::onStateChanged() {
     const auto s = controller_.state();
     const bool active = controller_.isActive();
     applyCaptureExclusion();
-    trayCamera_->setText(controller_.cameraOn() ? tr("Turn off virtual camera") : tr("Turn on virtual camera"));
+    trayCamera_->setText(controller_.cameraOn() ? tr("Stop virtual camera") : tr("Start virtual camera"));
     trayCamera_->setEnabled(s != State::Starting && s != State::Finishing);
     tray_.setIcon(trayIcon(s));
     tray_.setToolTip(s == State::Recording ? tr("PixelCapture is recording") : s == State::Paused ? tr("PixelCapture is paused") : controller_.cameraOn() ? tr("PixelCapture: virtual camera is on") : QStringLiteral("PixelCapture"));

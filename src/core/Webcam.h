@@ -38,6 +38,7 @@ public:
     ~ExposureWaker();
     // Call for each picture. False while the pictures are not worth showing.
     bool ready(int64_t nowMs);
+    bool done() const { return step_ == Step::Done; }
 
 private:
     void restore();

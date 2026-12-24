@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
 
-project(PixelCapture VERSION 1.2.2 DESCRIPTION "High-quality Windows screen recorder" LANGUAGES CXX RC)
+project(PixelCapture VERSION 1.2.3 DESCRIPTION "High-quality Windows screen recorder" LANGUAGES CXX RC)
 
 if(NOT WIN32 OR NOT MSVC)
     message(FATAL_ERROR "PixelCapture builds with MSVC on Windows only.")

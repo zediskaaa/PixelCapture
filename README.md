@@ -18,7 +18,7 @@ A native screen recorder for Windows 10 and 11 that puts sharp text and even fra
 
 ## Install
 
-Run `PixelCapture-1.2.2-setup.exe`. It does not need administrator rights and brings everything it needs. The installer is not code-signed, so Windows SmartScreen may show a warning.
+Run `PixelCapture-1.2.3-setup.exe`. It does not need administrator rights and brings everything it needs. The installer is not code-signed, so Windows SmartScreen may show a warning.
 
 Requirements: Windows 10 version 1903 or newer, 64-bit, and a graphics card with Direct3D 11.
 
@@ -46,7 +46,7 @@ If a recording is silent, PixelCapture says why, for example because sound was p
 ## Virtual camera
 
 1. Choose a display, window, region or **Webcam**, as for a recording. With a screen source, add your webcam under **Pointer and webcam** if you want it in the picture.
-2. Click the webcam button next to the screenshot button, or use the tray menu. A bar shows that the camera is on, and whether a program is using it.
+2. Click **Start virtual camera** below the preview, or use the tray menu. The same bar shows whether a program is using the camera.
 3. In the browser or program, choose **PixelCapture Virtual Camera** as the camera. If it was open during the installation, restart it once.
 
 The camera keeps running in the tray, and while you record or pause. It offers up to 1920 × 1080 at 30 or 60 FPS; other shapes get black bars. A camera carries no sound, so choose your microphone in the other program as usual. While the camera is off, programs see a dark picture that says so.

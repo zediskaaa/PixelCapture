@@ -60,9 +60,9 @@ private:
     QToolButton* refreshSources_;
 
     RecordButton* record_;
-    QToolButton *pause_, *screenshot_, *camera_, *mute_[2];
-    QWidget* cameraBar_;
+    QToolButton *pause_, *screenshot_, *mute_[2];
     QLabel *cameraDot_, *cameraText_;
+    QPushButton* cameraButton_;
     QTimer cameraTimer_;
     QLabel *clock_, *summary_, *keysHint_;
     QLabel* notRecorded_[2];
