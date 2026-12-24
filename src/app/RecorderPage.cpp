@@ -255,12 +255,17 @@ QWidget* RecorderPage::buildTransport() {
     for (int i = 0; i < 2; ++i) {
         mute_[i] = makeButton(i ? Glyph::Microphone : Glyph::Speaker, {}, "flat", 14, bar);
         meter_[i] = new LevelMeter(bar);
+        volume_[i] = new VolumeControl(controller_, AudioKind(i), 130, bar);
         meter_[i]->setFixedWidth(130);
         meter_[i]->setAccessibleName(names[i]);
+        auto* stack = new QVBoxLayout;
+        stack->setSpacing(1);
+        stack->addWidget(volume_[i]);
+        stack->addWidget(meter_[i]);
         meters->addWidget(mute_[i], i, 0);
-        meters->addWidget(meter_[i], i, 1, Qt::AlignVCenter);
+        meters->addLayout(stack, i, 1, Qt::AlignVCenter);
         notRecorded_[i] = makeLabel(tr("Not recorded"), "muted", bar);
-        notRecorded_[i]->setFixedWidth(130);
+        notRecorded_[i]->setFixedWidth(180);
         meters->addWidget(notRecorded_[i], i, 1, Qt::AlignVCenter);
         connect(mute_[i], &QToolButton::clicked, this, [this, i] {
             Switch* on = i ? micOn_ : systemOn_;
@@ -432,31 +437,14 @@ QWidget* RecorderPage::buildVideoGroup() {
                    makeRow(tr("Quality"), quality_)});
 }
 
-QSlider* RecorderPage::gainSlider(AudioKind kind) {
-    auto* s = new QSlider(Qt::Horizontal);
-    s->setRange(0, 200);
-    s->setPageStep(10);
-    connect(s, &QSlider::valueChanged, this, [this, s, kind](int v) {
-        s->setToolTip(QStringLiteral("%1 %").arg(v));
-        if (loading_) return;
-        auto& input = kind == AudioKind::System ? config_.audio.system : config_.audio.microphone;
-        input.gain = float(v) / 100;
-        controller_.setGain(kind, input.gain);
-        controller_.settings().touch();
-    });
-    return s;
-}
-
 QWidget* RecorderPage::buildAudioGroup() {
     systemOn_ = new Switch;
     systemDevice_ = new CalmComboBox;
-    systemGain_ = gainSlider(AudioKind::System);
-    systemRows_ = column({makeRow(tr("Output"), systemDevice_), makeRow(tr("Volume"), systemGain_)});
+    systemRows_ = column({makeRow(tr("Output"), systemDevice_)});
     micOn_ = new Switch;
     micDevice_ = new CalmComboBox;
-    micGain_ = gainSlider(AudioKind::Microphone);
     noise_ = new Switch;
-    micRows_ = column({makeRow(tr("Input"), micDevice_), makeRow(tr("Volume"), micGain_), makeRow(tr("Noise reduction"), noise_)});
+    micRows_ = column({makeRow(tr("Input"), micDevice_), makeRow(tr("Noise reduction"), noise_)});
 
     const auto toggle = [this](Switch* s, AudioInputConfig& input, QWidget* rows) {
         connect(s, &Switch::toggled, this, [this, &input, rows](bool on) {
@@ -610,10 +598,8 @@ void RecorderPage::loadSettings() {
     quality_->select(int(c.quality));
     systemOn_->setChecked(c.audio.system.enabled);
     systemRows_->setVisible(c.audio.system.enabled);
-    systemGain_->setValue(int(std::lround(c.audio.system.gain * 100)));
     micOn_->setChecked(c.audio.microphone.enabled);
     micRows_->setVisible(c.audio.microphone.enabled);
-    micGain_->setValue(int(std::lround(c.audio.microphone.gain * 100)));
     noise_->setChecked(c.audio.noiseReduction);
     cursor_->setChecked(c.captureCursor);
     highlight_->setChecked(c.highlightCursor);
@@ -734,6 +720,7 @@ void RecorderPage::updateState() {
         mute_[i]->setAccessibleName(mute_[i]->toolTip());
         mute_[i]->setEnabled(enabled[i] || idle);  // what goes into the file is fixed once recording runs
         meter_[i]->setVisible(enabled[i]);
+        volume_[i]->setVisible(enabled[i]);
         notRecorded_[i]->setVisible(!enabled[i]);
         meter_[i]->setActive(enabled[i] && !muted);
     }

@@ -6,6 +6,9 @@
 
 #include "RecordingSession.h"
 
+#include <windows.h>
+#include <mmsystem.h>
+
 #include <audioclient.h>
 #include <mmdeviceapi.h>
 
@@ -630,6 +633,57 @@ void testEndurance(double seconds, int fps) {
     fs::remove(r.file, ec);
 }
 
+// Volume and mute are changed while a quiet tone plays; the level in the file has to follow.
+void testVolume() {
+    constexpr int rate = 48000, length = rate * 12;
+    std::vector<uint8_t> wav(44 + length * 2);
+    const auto put = [&](size_t at, uint32_t v, int bytes) { std::memcpy(wav.data() + at, &v, size_t(bytes)); };
+    std::memcpy(wav.data(), "RIFF    WAVEfmt ", 16);
+    put(4, uint32_t(wav.size() - 8), 4); put(16, 16, 4); put(20, 1, 2); put(22, 1, 2); put(24, rate, 4); put(28, rate * 2, 4); put(32, 2, 2); put(34, 16, 2);
+    std::memcpy(wav.data() + 36, "data", 4);
+    put(40, length * 2, 4);
+    for (int i = 0; i < length; ++i) {
+        const auto s = int16_t(std::lround(1600 * std::sin(6.283185307 * 440 * i / rate)));
+        std::memcpy(wav.data() + 44 + i * 2, &s, 2);
+    }
+    const Rect area{0, 0, 320, 240};
+    auto c = baseConfig(area);
+    c.audio.system.enabled = true;
+    struct Step { const char* name; float gain; bool muted; };
+    const Step steps[] = {{"100 %", 1, false}, {"50 %", 0.5f, false}, {"200 %", 2, false}, {"muted", 1, true}, {"100 % again", 1, false}};
+    PlaySoundW(reinterpret_cast<LPCWSTR>(wav.data()), nullptr, SND_MEMORY | SND_ASYNC);
+    const auto r = record(c, 8, nullptr, [&](RecordingSession& s) {
+        for (int i = 0; i < 5; ++i) {
+            while (s.seconds() < 0.5 + i * 1.5) Sleep(2);
+            s.audio(AudioKind::System)->setGain(steps[i].gain);
+            s.audio(AudioKind::System)->setMuted(steps[i].muted);
+        }
+    });
+    PlaySoundW(nullptr, nullptr, 0);
+    const auto audio = test::decodeFile(r.file, [](const AVFrame*, double) {}, true);
+    expect(audio.size() == 1, "one audio track expected");
+    if (audio.empty()) return;
+    double reference = 0;
+    for (int i = 0; i < 5; ++i) {
+        // Strength of the tone alone, in the middle second of each step.
+        double re = 0, im = 0;
+        const auto from = size_t((0.75 + i * 1.5 - audio[0].start) * audio[0].rate);
+        for (int k = 0; k < audio[0].rate; ++k) {
+            const double phase = 6.283185307 * 440 * k / audio[0].rate, v = audio[0].left.at(from + size_t(k));
+            re += v * std::cos(phase);
+            im += v * std::sin(phase);
+        }
+        const double level = 2 * std::sqrt(re * re + im * im) / audio[0].rate;
+        if (i == 0) reference = level;
+        const double want = steps[i].muted ? 0 : steps[i].gain;
+        printf("%-12s level %.4f, %3.0f %% of the original\n", steps[i].name, level, 100 * level / std::max(reference, 1e-9));
+        expect(std::abs(level / std::max(reference, 1e-9) - want) < 0.02, "the recorded level does not follow the volume");
+    }
+    expect(reference > 0.01, "the tone was not recorded");
+    std::error_code ec;
+    fs::remove(r.file, ec);
+}
+
 // The disk fills up while recording: warn first, then ask for a stop while the file is still intact.
 void testLowDisk() {
     const Rect area{0, 0, 640, 360};
@@ -683,10 +737,11 @@ int main(int argc, char** argv) {
         else if (mode == "capture") testCapture();
         else if (mode == "pacing") testPacing(numbers.empty() ? std::vector{30, 60, 120, 144, 240} : numbers);
         else if (mode == "sync") testSync(numbers.empty() ? 20 : numbers[0]);
+        else if (mode == "volume") testVolume();
         else if (mode == "lowdisk") testLowDisk();
         else if (mode == "endurance") testEndurance(numbers.empty() ? 60 : numbers[0], numbers.size() > 1 ? numbers[1] : 60);
         else {
-            printf("usage: live_tests quality | capture | pacing [FPS...] | sync [SECONDS] | lowdisk | endurance [SECONDS] [FPS]\n");
+            printf("usage: live_tests quality | capture | pacing [FPS...] | sync [SECONDS] | volume | lowdisk | endurance [SECONDS] [FPS]\n");
             return 2;
         }
     } catch (const std::exception& e) {

@@ -60,7 +60,9 @@ public:
     void togglePause();
     void takeScreenshot();
     void toggleMute(pc::AudioKind kind);
+    // 1 is the original volume. Applies at once, also to a running recording.
     void setGain(pc::AudioKind kind, float gain);
+    float gain(pc::AudioKind kind) const;
     bool muted(pc::AudioKind kind) const;
 
     const std::vector<pc::EncoderInfo>& encoders() const { return encoders_; }
@@ -88,6 +90,7 @@ Q_SIGNALS:
     void stateChanged();
     void countdownTick(int remaining);
     void levels(float system, float microphone);
+    void gainChanged();
     void encodersChanged();
     void previewChanged(bool running, const QString& problem);
     void conversionProgress(double fraction);

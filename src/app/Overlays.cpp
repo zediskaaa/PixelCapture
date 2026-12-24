@@ -1,5 +1,7 @@
 #include "Overlays.h"
 
+#include "VolumeControl.h"
+
 #include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QKeyEvent>
@@ -7,6 +9,7 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QScreen>
+#include <QVBoxLayout>
 
 #include <cmath>
 
@@ -35,7 +38,12 @@ FloatingToolbar::FloatingToolbar(Controller& c) : QWidget(nullptr, kOverlayFlags
     setWindowTitle(tr("PixelCapture toolbar"));
     setAttribute(Qt::WA_TranslucentBackground);
     setAttribute(Qt::WA_ShowWithoutActivating);
-    auto* layout = new QHBoxLayout(this);
+    auto* outer = new QVBoxLayout(this);
+    outer->setContentsMargins(0, 0, 0, 0);
+    outer->setSpacing(0);
+    auto* top = new QWidget(this);
+    outer->addWidget(top);
+    auto* layout = new QHBoxLayout(top);
     layout->setContentsMargins(34, 5, 8, 5);
     layout->setSpacing(2);
     clock_ = makeLabel(QStringLiteral("00:00:00"), "statValue", this);
@@ -44,21 +52,63 @@ FloatingToolbar::FloatingToolbar(Controller& c) : QWidget(nullptr, kOverlayFlags
     pause_ = makeButton(Glyph::Pause, tr("Pause"), "flat", 15, this);
     auto* stop = stop_ = makeButton(Glyph::Stop, tr("Stop recording"), "flat", 15, this);
     stop->setIcon(theme::icon(Glyph::Stop, theme::kRecord));
-    mute_ = makeButton(Glyph::Microphone, tr("Mute microphone"), "flat", 15, this);
+    audioButton_ = makeButton(Glyph::Sliders, tr("Sound volume"), "flat", 15, this);
+    audioButton_->setCheckable(true);
     auto* shot = shot_ = makeButton(Glyph::Camera, tr("Take screenshot"), "flat", 15, this);
-    for (auto* b : {pause_, stop, mute_, shot}) {
+    for (auto* b : {pause_, stop, audioButton_, shot}) {
         b->setFixedSize(30, 28);
         b->setFocusPolicy(Qt::NoFocus);
         layout->addWidget(b);
     }
     connect(pause_, &QToolButton::clicked, &c, &Controller::togglePause);
     connect(stop, &QToolButton::clicked, &c, &Controller::stop);
-    connect(mute_, &QToolButton::clicked, &c, [&c] { c.toggleMute(pc::AudioKind::Microphone); });
+    audioRows_ = new QWidget(this);
+    auto* audio = new QVBoxLayout(audioRows_);
+    audio->setContentsMargins(8, 0, 10, 8);
+    audio->setSpacing(2);
+    for (int i = 0; i < 2; ++i) {
+        auto* box = new QWidget(audioRows_);
+        auto* row = new QHBoxLayout(box);
+        row->setContentsMargins(0, 0, 0, 0);
+        row->setSpacing(4);
+        auto* mute = makeButton(i ? Glyph::Microphone : Glyph::Speaker, {}, "flat", 14, box);
+        mute->setFixedSize(28, 26);
+        mute->setFocusPolicy(Qt::NoFocus);
+        auto* volume = new VolumeControl(c, pc::AudioKind(i), 104, box);
+        volume->slider()->setFocusPolicy(Qt::NoFocus);
+        row->addWidget(mute);
+        row->addWidget(volume);
+        audio->addWidget(box);
+        connect(mute, &QToolButton::clicked, &c, [&c, i] { c.toggleMute(pc::AudioKind(i)); });
+        rows_[i] = {box, mute};
+    }
+    audioRows_->hide();
+    outer->addWidget(audioRows_);
+    connect(audioButton_, &QToolButton::toggled, this, [this](bool on) {
+        audioRows_->setVisible(on);
+        fit();
+    });
     connect(shot, &QToolButton::clicked, &c, &Controller::takeScreenshot);
     connect(&c, &Controller::stateChanged, this, &FloatingToolbar::refresh);
     timer_.setInterval(250);
     connect(&timer_, &QTimer::timeout, this, &FloatingToolbar::refresh);
     adjustSize();
+}
+
+// Grows upwards when there is no room below, so the volume rows are never behind the taskbar.
+void FloatingToolbar::fit() {
+    layout()->activate();
+    const int before = height();
+    adjustSize();
+    const auto* s = screen();
+    if (!s || !isVisible()) return;
+    if (height() > before && geometry().bottom() > s->availableGeometry().bottom()) {
+        move(x(), y() - (height() - before));
+        movedUp_ = height() - before;
+    } else if (height() < before && movedUp_) {
+        move(x(), y() + movedUp_);
+        movedUp_ = 0;
+    }
 }
 
 void FloatingToolbar::setShortcuts(const Shortcuts& s) {
@@ -75,14 +125,23 @@ void FloatingToolbar::refresh() {
     const bool paused = controller_.state() == Controller::State::Paused;
     pause_->setIcon(theme::icon(paused ? Glyph::Play : Glyph::Pause));
     pause_->setToolTip(Shortcuts::tip(paused ? tr("Resume") : tr("Pause"), keys_.pause));
-    const bool muted = controller_.muted(pc::AudioKind::Microphone);
-    mute_->setVisible(controller_.settings().recording.audio.microphone.enabled);
-    mute_->setIcon(theme::icon(muted ? Glyph::MicrophoneOff : Glyph::Microphone, muted ? theme::kWarning : theme::kText));
-    mute_->setToolTip(Shortcuts::tip(muted ? tr("Unmute microphone") : tr("Mute microphone"), keys_.mute));
+    const auto& a = controller_.settings().recording.audio;
+    const bool enabled[] = {a.system.enabled, a.microphone.enabled};
+    const QString names[] = {tr("system audio"), tr("microphone")};
+    for (int i = 0; i < 2; ++i) {
+        const bool muted = controller_.muted(pc::AudioKind(i));
+        const Glyph on = i ? Glyph::Microphone : Glyph::Speaker, off = i ? Glyph::MicrophoneOff : Glyph::SpeakerOff;
+        rows_[i].box->setVisible(enabled[i]);
+        rows_[i].mute->setIcon(theme::icon(muted ? off : on, muted ? theme::kWarning : theme::kText));
+        rows_[i].mute->setToolTip(Shortcuts::tip((muted ? tr("Unmute %1") : tr("Mute %1")).arg(names[i]), i ? keys_.mute : QString()));
+    }
+    audioButton_->setVisible(enabled[0] || enabled[1]);
     update();
 }
 
 void FloatingToolbar::showAtSavedPosition() {
+    audioButton_->setChecked(false);
+    movedUp_ = 0;
     excludeFromCapture(this, controller_.settings().excludeOwnWindows);  // before the first picture
     show();
     refresh();
@@ -106,7 +165,7 @@ void FloatingToolbar::paintEvent(QPaintEvent*) {
     p.drawRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), 9, 9);
     p.setPen(Qt::NoPen);
     p.setBrush(controller_.state() == Controller::State::Paused ? theme::kWarning : theme::kRecord);
-    p.drawEllipse(QPointF(19, height() / 2.0), 5, 5);
+    p.drawEllipse(QPointF(19, 19), 5, 5);
 }
 
 void FloatingToolbar::mousePressEvent(QMouseEvent* e) { grab_ = e->globalPosition().toPoint() - pos(); }
@@ -114,7 +173,7 @@ void FloatingToolbar::mouseMoveEvent(QMouseEvent* e) {
     if (e->buttons() & Qt::LeftButton) move(e->globalPosition().toPoint() - grab_);
 }
 void FloatingToolbar::mouseReleaseEvent(QMouseEvent*) {
-    controller_.settings().toolbarPosition = pos();
+    controller_.settings().toolbarPosition = pos() + QPoint(0, movedUp_);
     controller_.settings().save();
 }
 

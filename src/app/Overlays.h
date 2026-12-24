@@ -32,12 +32,16 @@ protected:
 
 private:
     void refresh();
+    void fit();
     Controller& controller_;
     QLabel* clock_;
-    QToolButton *pause_, *mute_, *stop_, *shot_;
+    QToolButton *pause_, *stop_, *shot_, *audioButton_;
+    struct Row { QWidget* box; QToolButton* mute; } rows_[2];
+    QWidget* audioRows_;
     Shortcuts keys_;
     QTimer timer_;
     QPoint grab_;
+    int movedUp_ = 0;
 };
 
 // Warning shown while recording. Unlike a Windows notification it does not end up in the video.

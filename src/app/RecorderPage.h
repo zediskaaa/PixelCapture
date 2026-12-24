@@ -2,6 +2,7 @@
 
 #include "Controller.h"
 #include "Overlays.h"
+#include "VolumeControl.h"
 #include "Widgets.h"
 
 #include <QProgressBar>
@@ -41,7 +42,6 @@ private:
     void updateState();
     void updateSummary();
     void updateStats();
-    QSlider* gainSlider(pc::AudioKind kind);
 
     Controller& controller_;
     pc::RecordingConfig& config_;
@@ -60,6 +60,7 @@ private:
     QLabel* notRecorded_[2];
     Shortcuts keys_;
     LevelMeter* meter_[2];
+    VolumeControl* volume_[2];
     QProgressBar* progress_;
     QWidget* stats_;
     QLabel* stat_[10];
@@ -73,7 +74,7 @@ private:
     QWidget* customFpsRow_;
     Switch *systemOn_, *micOn_, *noise_, *cursor_, *highlight_, *clicks_, *webcamOn_;
     CalmComboBox *systemDevice_, *micDevice_, *webcam_, *webcamCorner_;
-    QSlider *systemGain_, *micGain_, *webcamSize_;
+    QSlider* webcamSize_;
     QWidget *systemRows_, *micRows_, *webcamRows_;
     CalmComboBox *codec_, *encoder_, *chroma_, *container_, *method_, *audioCodec_, *tracks_, *rate_, *bitrate_;
     QLabel* conflict_;

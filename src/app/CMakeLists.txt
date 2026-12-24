@@ -12,6 +12,7 @@ qt_add_executable(PixelCapture WIN32
     RecordingsPage.cpp RecordingsPage.h
     SettingsPage.cpp SettingsPage.h
     Theme.cpp Theme.h
+    VolumeControl.cpp VolumeControl.h
     Widgets.cpp Widgets.h
     app.rc
     app.manifest)

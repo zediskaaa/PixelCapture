@@ -108,6 +108,7 @@ Short recordings checked with FFprobe. Resolution, frame rate, codec and duratio
 - **Low disk space (simulated value):** one warning at 1000 MB, automatic stop at 150 MB, the file was intact, and a new recording was refused.
 - **Microphone:** a recording with noise reduction and separate tracks had three valid tracks.
 - **Silent sound sources (version 1.0.1):** sound on a second output was reported by name during the recording, a recording without any system sound said so when it was saved, and a recording with sound showed neither message.
+- **Volume and mute (version 1.0.2):** changed during a recording while a tone played. The level in the file was 50 % at 50 %, 200 % at 200 %, 0 when muted, and back to 100 % afterwards.
 - **Interface:** start, pause, resume, stop, region selection, countdown, screenshot, rename, delete, verify, encoder test, tray and single instance were operated in the running application.
 
 ## Not tested

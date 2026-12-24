@@ -216,10 +216,19 @@ void Controller::toggleMute(AudioKind kind) {
     Q_EMIT stateChanged();
 }
 
+float Controller::gain(AudioKind kind) const {
+    const auto& a = settings_.recording.audio;
+    return (kind == AudioKind::System ? a.system : a.microphone).gain;
+}
+
 void Controller::setGain(AudioKind kind, float gain) {
+    auto& a = settings_.recording.audio;
+    (kind == AudioKind::System ? a.system : a.microphone).gain = gain;
+    settings_.touch();
     if (isActive() && session_)
         if (auto* s = session_->audio(kind)) s->setGain(gain);
     if (auto& s = monitors_[int(kind)]) s->setGain(gain);
+    Q_EMIT gainChanged();
 }
 
 // ---------------------------------------------------------------- recording

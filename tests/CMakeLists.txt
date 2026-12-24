@@ -11,4 +11,4 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS unit_tests.cpp)
 
 # Records the real screen, so it only runs on request: scripts/live-tests.ps1
 add_executable(live_tests live_tests.cpp TestKit.h ${CMAKE_SOURCE_DIR}/resources/cli.manifest)
-target_link_libraries(live_tests PRIVATE pixelcapture_core)
+target_link_libraries(live_tests PRIVATE pixelcapture_core winmm)

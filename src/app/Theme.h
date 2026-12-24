@@ -27,7 +27,7 @@ enum class Glyph : char16_t {
     Speaker = 0xE767, SpeakerOff = 0xE74F, Settings = 0xE713, Recorder = 0xE714, Library = 0xE8B2, Folder = 0xED25,
     Delete = 0xE74D, Rename = 0xE8AC, Refresh = 0xE72C, Down = 0xE70D, Right = 0xE76C, Display = 0xE7F4,
     Window = 0xE737, Region = 0xE7A8, Close = 0xE711, Warning = 0xE7BA, Info = 0xE946, Convert = 0xE8AB, Check = 0xE73E,
-    Open = 0xE8A7, Grip = 0xE784,
+    Open = 0xE8A7, Sliders = 0xE9E9, Grip = 0xE784,
 };
 
 void apply(QApplication& app);
