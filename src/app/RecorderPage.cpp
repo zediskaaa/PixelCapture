@@ -79,7 +79,7 @@ RecorderPage::RecorderPage(Controller& controller, QWidget* parent) : QWidget(pa
         controller_.settings().touch();
     });
     connect(&selector_, &RegionSelector::selected, this, [this](const QString& display, const QRect& r) {
-        config_.target.kind = SourceKind::Region;
+        controller_.settings().setSourceKind(SourceKind::Region);
         config_.target.displayName = display.toStdWString();
         config_.target.region = {r.x(), r.y(), r.width(), r.height()};
         Q_EMIT selectingRegion(false);
@@ -87,7 +87,7 @@ RecorderPage::RecorderPage(Controller& controller, QWidget* parent) : QWidget(pa
         changed(true);
     });
     connect(&selector_, &RegionSelector::cancelled, this, [this] {
-        if (config_.target.region.empty() && config_.target.kind == SourceKind::Region) config_.target.kind = SourceKind::Display;
+        if (config_.target.region.empty() && config_.target.kind == SourceKind::Region) controller_.settings().setSourceKind(SourceKind::Display);
         Q_EMIT selectingRegion(false);
         fillSources();
     });
@@ -154,7 +154,7 @@ QWidget* RecorderPage::buildSourceBar() {
         QTimer::singleShot(180, this, [this] { selector_.begin(); });
     };
     connect(group, &QButtonGroup::idClicked, this, [this, beginRegion](int id) {
-        config_.target.kind = SourceKind(id);
+        controller_.settings().setSourceKind(SourceKind(id));
         if (SourceKind(id) == SourceKind::Region && config_.target.region.empty()) {
             beginRegion();
             return;
@@ -222,6 +222,7 @@ void RecorderPage::fillSources() {
         if (source_->count()) config_.target.displayName = source_->currentData().toString().toStdWString();
     }
     showWebcamRows();
+    showFps();  // the webcam has its own
     updateSummary();
 }
 
@@ -656,6 +657,16 @@ void RecorderPage::fillWebcams() {
     webcam_->setCurrentIndex(std::max(i, 0));
 }
 
+void RecorderPage::showFps() {
+    const bool was = std::exchange(loading_, true);
+    const int index = fps_->findData(config_.fps);
+    if (index >= 0) fps_->setCurrentIndex(index);
+    else fps_->select(-1);
+    customFpsRow_->setVisible(index < 0);
+    customFps_->setValue(config_.fps);
+    loading_ = was;
+}
+
 void RecorderPage::loadSettings() {
     loading_ = true;
     const auto& c = config_;
@@ -666,11 +677,7 @@ void RecorderPage::loadSettings() {
     customSize_->setVisible(sizeIndex < 0);
     customWidth_->setValue(s.width() > 0 ? s.width() : 1920);
     customHeight_->setValue(s.height() > 0 ? s.height() : 1080);
-    const int fpsIndex = fps_->findData(c.fps);
-    if (fpsIndex >= 0) fps_->setCurrentIndex(fpsIndex);
-    else fps_->select(-1);
-    customFpsRow_->setVisible(fpsIndex < 0);
-    customFps_->setValue(c.fps);
+    showFps();
     quality_->select(int(c.quality));
     systemOn_->setChecked(c.audio.system.enabled);
     systemRows_->setVisible(c.audio.system.enabled);

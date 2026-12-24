@@ -185,6 +185,7 @@ void Webcam::readLoop(IMFSourceReader* reader, Size size) {
     const size_t row = size_t(size.width), luma = row * size.height, all = luma + row * (size.height / 2);
     std::vector<uint8_t> work(all);
     bool full = false;
+    GrainMeter meter;
     while (!stop_) {
         DWORD flags = 0;
         ComPtr<IMFSample> sample;
@@ -210,7 +211,9 @@ void Webcam::readLoop(IMFSourceReader* reader, Size size) {
             for (size_t i = 0; i < luma; i += 37, ++seen) dark += work[i] < 10;
             full = dark * 1000 > seen;
         }
+        const float grain = meter.add(work.data(), size);
         std::lock_guard lock(mutex_);
+        grain_ = grain;
         fullRange_ |= full;
         pixels_.swap(work);
         work.resize(all);
@@ -245,7 +248,7 @@ bool Webcam::update() {
     device_->context()->UpdateSubresource(planes_[0].Get(), 0, nullptr, pixels_.data(), pitch, 0);
     device_->context()->UpdateSubresource(planes_[1].Get(), 0, nullptr, pixels_.data() + size_t(pitch) * pixelsSize_.height, pitch, 0);
     auto* rgb = filter_.convert(planeViews_[0].Get(), planeViews_[1].Get(), pixelsSize_, fullRange_, bt709_);
-    shown_ = filter_.apply(rgb, pixelsSize_, clarity_, brightness_);
+    shown_ = filter_.apply(rgb, pixelsSize_, clarity_, brightness_, grain_);
     return true;
 }
 

@@ -1,6 +1,6 @@
 ; Built by scripts\package.ps1, which fills dist\PixelCapture first.
 #ifndef AppVersion
-  #define AppVersion "1.2.0"
+  #define AppVersion "1.2.1"
 #endif
 
 [Setup]

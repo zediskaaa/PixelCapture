@@ -147,8 +147,11 @@ float4 PS_CameraColor(VSOut i) : SV_Target {
     return float4(saturate(rgb), 1);
 }
 
-// Camera pictures. gTex = new picture, gTex2 = cleaned previous one, gParams.x = 1 when that exists.
+// Camera pictures. gTex = new picture, gTex2 = cleaned previous one, gParams.x = 1 when that exists,
+// y = grain of this camera (standard deviation), z = share of the new picture in still areas.
 // Grain changes from picture to picture around the same mean, movement changes the mean itself.
+// Anything beyond what the measured grain explains counts as movement, so faint skin and hair
+// detail of a moving face is not smeared.
 float4 PS_CameraClean(VSOut i) : SV_Target {
     static const float3 weights = float3(0.2126, 0.7152, 0.0722);
     uint w, h;
@@ -161,14 +164,15 @@ float4 PS_CameraClean(VSOut i) : SV_Target {
         [unroll] for (int x = -1; x <= 1; ++x) {
             int3 at = int3(clamp(p + int2(x, y), int2(0, 0), last), 0);
             float d = dot(gTex.Load(at).rgb - gTex2.Load(at).rgb, weights);
-            mean += d;
-            spread += abs(d);
+            mean += d / 9;
+            spread += abs(d) / 9;
         }
-    float moved = smoothstep(0.012, 0.045, max(abs(mean), spread * 0.45) / 9);
-    return float4(lerp(gTex2.Load(int3(p, 0)).rgb, c, lerp(0.3, 1, moved)), 1);
+    // For pure grain, |mean| stays near 0.35 and spread near 0.85 times its standard deviation.
+    float moved = max(smoothstep(0.6, 1.3, abs(mean) / gParams.y), smoothstep(1.2, 2.0, spread / gParams.y));
+    return float4(lerp(gTex2.Load(int3(p, 0)).rgb, c, lerp(gParams.z, 1, moved)), 1);
 }
 
-// gParams: x = strength of the edges, y = exponent for the brightness
+// gParams: x = strength, y = exponent for the brightness, z = grain that is left
 float4 PS_CameraLook(VSOut i) : SV_Target {
     static const float3 weights = float3(0.2126, 0.7152, 0.0722);
     static const float kernel[5] = {1, 4, 6, 4, 1};
@@ -177,18 +181,22 @@ float4 PS_CameraLook(VSOut i) : SV_Target {
     int2 p = int2(i.pos.xy), last = int2(w, h) - 1;
     float3 c = gTex.Load(int3(p, 0)).rgb;
     if (gParams.x > 0) {
-        float own = dot(c, weights), blur = 0, low = own, high = own;
+        // Two sizes of detail: edges and hair, and the wider shapes that make a face look crisp.
+        float own = dot(c, weights), fine = 0, wide = 0, low = own, high = own;
         [unroll] for (int y = -2; y <= 2; ++y)
             [unroll] for (int x = -2; x <= 2; ++x) {
+                float k = kernel[x + 2] * kernel[y + 2] / 256;
                 float l = dot(gTex.Load(int3(clamp(p + int2(x, y), int2(0, 0), last), 0)).rgb, weights);
-                blur += l * kernel[x + 2] * kernel[y + 2] / 256;
+                fine += l * k;
                 low = min(low, l);
                 high = max(high, l);
+                wide += dot(gTex.Load(int3(clamp(p + int2(x, y) * 4, int2(0, 0), last), 0)).rgb, weights) * k;
             }
-        float detail = own - blur;
-        detail = sign(detail) * max(abs(detail) - 0.005, 0);  // leaves the last of the grain alone
-        // A little past the neighbourhood is crisp, more would draw halos.
-        float sharp = clamp(own + detail * gParams.x, low - 0.03, high + 0.03);
+        float edge = own - fine, shape = fine - wide;
+        edge = sign(edge) * max(abs(edge) - gParams.z, 0);  // leaves the last of the grain alone
+        // Limited past the neighbourhood, and gently for wide shapes: more would draw halos.
+        float sharp = clamp(own + edge * 3 * gParams.x, low - 0.04, high + 0.04);
+        sharp += 0.7 * gParams.x * shape / (1 + abs(shape) * 14);
         c = saturate(c + sharp - own);
     }
     return float4(pow(abs(c), gParams.y), 1);

@@ -53,6 +53,7 @@ private:
     mutable std::mutex mutex_;
     std::vector<uint8_t> pixels_;  // NV12 without padding
     bool fullRange_ = false, bt709_ = false;
+    float grain_ = 0;
     Size pixelsSize_;
     bool fresh_ = false;
     std::string error_;

@@ -43,6 +43,7 @@ private:
     void fillAudioDevices();
     void fillWebcams();
     void showWebcamRows();
+    void showFps();
     void updateState();
     void updateSummary();
     void updateStats();

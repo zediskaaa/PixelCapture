@@ -20,7 +20,7 @@ Memory is the private memory of the process, which is stricter than the working 
 
 ## Automated tests
 
-40 unit tests pass in the release and debug builds. They cover the clock and pauses, audio gaps and drift, noise reduction, encoder options, color conversion, scaling, rotated displays, HDR mapping, pointer shapes, the webcam overlay, camera modes and colors, the webcam filter, scaling and colors of the virtual camera, lossless encoding, conversion between containers, recovery of a truncated file, file naming and file verification.
+42 unit tests pass in the release and debug builds. They cover the clock and pauses, audio gaps and drift, noise reduction, encoder options, color conversion, scaling, rotated displays, HDR mapping, pointer shapes, the webcam overlay, camera modes and colors, the webcam filter, scaling and colors of the virtual camera, lossless encoding, conversion between containers, recovery of a truncated file, file naming and file verification.
 
 ## Capture accuracy
 
@@ -133,12 +133,15 @@ Measured with a "HD 2MP WEBCAM" in a dim room. Only numbers were kept, no pictur
 | Pixels turned fully black by the color conversion | about 32 % | practically none |
 | CPU for a 1080p60 recording of the webcam | 4.2 % (with the old conversion) | 0.6 % |
 
-The camera uses the full brightness range, 0 to 255. The conversion that comes with Windows treated it as 16 to 235, which turned dark areas black. In a synthetic test, the filter at its default setting reduced grain from 3.2 to 1.9 levels and made a soft edge steeper, from 12 to 17 levels per pixel.
+The camera uses the full brightness range, 0 to 255. The conversion that comes with Windows treated it as 16 to 235, which turned dark areas black. In synthetic tests, the filter at its default setting reduced grain from 3.2 to 1.7 levels and made a soft edge steeper, from 12 to 19 levels per pixel.
+
+The first filter (1.2.0) also smeared faint detail that moved, such as skin and hair: of a moving pattern 4 levels strong, 1.4 were left. Version 1.2.1 measures the grain of the camera and averages only what the grain explains. The same pattern comes out at 6 levels.
 
 - A webcam-only recording through the program had the size of the camera and no dropped frames. The clarity slider worked during the recording.
 - Another program received the webcam at 1920 × 1080 through the virtual camera.
 - The camera delivered about 24 different pictures per second instead of the 30 it announced, presumably because of the low light.
 - Reconnecting an unplugged camera was not tested with a real cable.
+- The new filter of 1.2.1 was tested with synthetic pictures only, because the camera was in use.
 
 ## Virtual camera (version 1.1.0)
 

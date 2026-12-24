@@ -11,6 +11,39 @@
 
 namespace pc {
 
+float GrainMeter::add(const uint8_t* luma, Size size) {
+    constexpr int kTiles = 8, kStep = 6;
+    std::vector<uint8_t> now;
+    now.reserve(size_t(size.width / kStep + 1) * (size.height / kStep + 1));
+    for (int y = kStep / 2; y < size.height; y += kStep)
+        for (int x = kStep / 2; x < size.width; x += kStep) now.push_back(luma[size_t(y) * size.width + x]);
+    if (size == size_ && last_.size() == now.size()) {
+        double sum[kTiles * kTiles] = {};
+        int count[kTiles * kTiles] = {};
+        size_t i = 0;
+        for (int y = kStep / 2; y < size.height; y += kStep)
+            for (int x = kStep / 2; x < size.width; x += kStep, ++i) {
+                if (now[i] < 6 || now[i] > 249) continue;  // clipped pixels show no grain
+                const int tile = y * kTiles / size.height * kTiles + x * kTiles / size.width;
+                sum[tile] += std::abs(int(now[i]) - int(last_[i]));
+                ++count[tile];
+            }
+        std::vector<double> means;
+        for (int t = 0; t < kTiles * kTiles; ++t)
+            if (count[t] > 50) means.push_back(sum[t] / count[t]);
+        if (!means.empty()) {
+            const auto quarter = means.begin() + ptrdiff_t(means.size() / 4);
+            std::nth_element(means.begin(), quarter, means.end());
+            // Mean absolute difference of two pictures to the standard deviation of one.
+            const float found = float(*quarter * 1.2533 / 1.4142);
+            grain_ = grain_ > 0 ? grain_ + (found - grain_) * 0.1f : found;
+        }
+    }
+    last_ = std::move(now);
+    size_ = size;
+    return grain_;
+}
+
 WebcamFilter::WebcamFilter(std::shared_ptr<GraphicsDevice> device) : device_(std::move(device)) {
     auto* d = device_->device();
     checkHr(d->CreateVertexShader(g_VS_Fullscreen, sizeof g_VS_Fullscreen, nullptr, &vertex_), "Vertex shader");
@@ -47,13 +80,14 @@ WebcamFilter::Target WebcamFilter::makeTarget(Size size, DXGI_FORMAT format) con
     return t;
 }
 
-void WebcamFilter::draw(ID3D11PixelShader* shader, const Target& target, ID3D11ShaderResourceView* a, ID3D11ShaderResourceView* b, float x, float y) {
+void WebcamFilter::draw(ID3D11PixelShader* shader, const Target& target, ID3D11ShaderResourceView* a, ID3D11ShaderResourceView* b, float x, float y, float z) {
     auto* ctx = device_->context();
     D3D11_MAPPED_SUBRESOURCE mapped{};
     if (FAILED(ctx->Map(constants_.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) return;
     float values[20] = {};
     values[4] = x;
     values[5] = y;
+    values[6] = z;
     std::memcpy(mapped.pData, values, sizeof values);
     ctx->Unmap(constants_.Get(), 0);
     const D3D11_VIEWPORT vp{0, 0, float(target.size.width), float(target.size.height), 0, 1};
@@ -86,7 +120,7 @@ ID3D11ShaderResourceView* WebcamFilter::convert(ID3D11ShaderResourceView* y, ID3
     return rgb_.srv.Get();
 }
 
-ID3D11ShaderResourceView* WebcamFilter::apply(ID3D11ShaderResourceView* input, Size size, float clarity, float brightness) {
+ID3D11ShaderResourceView* WebcamFilter::apply(ID3D11ShaderResourceView* input, Size size, float clarity, float brightness, float grain) {
     clarity = std::clamp(clarity, 0.0f, 1.0f);
     brightness = std::clamp(brightness, -1.0f, 1.0f);
     if (clarity < 0.005f && std::abs(brightness) < 0.005f) {
@@ -100,17 +134,19 @@ ID3D11ShaderResourceView* WebcamFilter::apply(ID3D11ShaderResourceView* input, S
         out_ = makeTarget(size, DXGI_FORMAT_B8G8R8A8_UNORM);
         hasHistory_ = false;
     }
+    const float level = std::clamp(grain, 0.5f, 8.0f) / 255;
     ID3D11ShaderResourceView* cleaned = input;
     if (clarity >= 0.005f) {
         const int next = 1 - newest_;
-        draw(clean_.Get(), history_[next], input, history_[newest_].srv.Get(), hasHistory_ ? 1.0f : 0.0f, 0);
+        draw(clean_.Get(), history_[next], input, history_[newest_].srv.Get(), hasHistory_ ? 1.0f : 0.0f, level,
+             1 - 0.7f * std::min(clarity * 2, 1.0f));
         newest_ = next;
         hasHistory_ = true;
         cleaned = history_[next].srv.Get();
     } else {
         hasHistory_ = false;
     }
-    draw(look_.Get(), out_, cleaned, nullptr, clarity * 3, std::exp2(-brightness));
+    draw(look_.Get(), out_, cleaned, nullptr, clarity, std::exp2(-brightness), level * 0.6f);
     return out_.srv.Get();
 }
 

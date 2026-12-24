@@ -628,6 +628,71 @@ TEST(webcam_colours_follow_the_range_of_the_camera) {
     CHECK(alike(colour(63, 102, 240, false, true), 0xFF0000));  // and as HD video does
 }
 
+TEST(webcam_filter_keeps_faint_detail_in_motion) {
+    // Skin and hair: detail of only a few levels that moves by a pixel with every picture.
+    const Size size{320, 180};
+    uint32_t seed = 7;
+    const auto picture = [&](int shift) {
+        Image i{size, std::vector<uint32_t>(size_t(size.width) * size.height)};
+        for (int y = 0; y < size.height; ++y)
+            for (int x = 0; x < size.width; ++x) {
+                seed = seed * 1664525 + 1013904223;
+                const double skin = 140 + 4 * std::sin((x + shift) * 0.7) * std::sin(y * 0.5);
+                i.px[size_t(y) * size.width + x] = 0xFF000000u | uint32_t(int(skin + 0.5 + int(seed >> 16) % 3 - 1) * 0x010101);
+            }
+        return i;
+    };
+    const auto contrast = [&](const Image& i, int shift) {  // of the pattern itself, without the grain
+        double sum = 0, norm = 0;
+        for (int y = 40; y < 140; ++y)
+            for (int x = 40; x < 280; ++x) {
+                const double p = std::sin((x + shift) * 0.7) * std::sin(y * 0.5);
+                sum += p * (i.at(x, y) & 0xFF);
+                norm += p * p;
+            }
+        return sum / norm;
+    };
+    WebcamFilter filter(gpu());
+    GrainMeter meter;
+    Image out;
+    float grain = 0;
+    for (int n = 0; n < 12; ++n) {
+        const auto in = picture(n);
+        std::vector<uint8_t> luma(in.px.size());
+        for (size_t k = 0; k < luma.size(); ++k) luma[k] = uint8_t(in.px[k]);
+        grain = meter.add(luma.data(), size);
+        const auto t = upload(in);
+        Compositor c(gpu(), size);
+        c.drawSource(view(filter.apply(t.Get(), size, 0.5f, 0, 0.8f), size));
+        out = canvasOf(c);
+    }
+    printf("    faint moving detail %.1f of 4 levels\n", contrast(out, 11));
+    CHECK(contrast(out, 11) >= 4);
+}
+
+TEST(webcam_grain_is_measured_despite_movement) {
+    const Size size{640, 360};
+    std::vector<uint8_t> luma(size_t(size.width) * size.height);
+    GrainMeter meter;
+    uint32_t seed = 3;
+    float grain = 0;
+    for (int n = 0; n < 40; ++n) {
+        for (int y = 0; y < size.height; ++y)
+            for (int x = 0; x < size.width; ++x) {
+                int sum = 0;  // four dice of -2..2: standard deviation 2.83
+                for (int k = 0; k < 4; ++k) {
+                    seed = seed * 1664525 + 1013904223;
+                    sum += int(seed >> 16) % 5 - 2;
+                }
+                const int base = x < 300 ? 60 + ((x + n * 9) / 20 % 2) * 120 : 120;  // the left half moves
+                luma[size_t(y) * size.width + x] = uint8_t(base + sum);
+            }
+        grain = meter.add(luma.data(), size);
+    }
+    printf("    measured %.2f, real 2.83\n", grain);
+    CHECK_NEAR(grain, 2.83, 0.3);
+}
+
 TEST(webcam_filter_removes_grain_and_sharpens) {
     // A soft edge under random grain, twelve pictures of it, then the edge moves.
     const Size size{320, 180};
@@ -669,7 +734,7 @@ TEST(webcam_filter_removes_grain_and_sharpens) {
     for (int n = 0; n < 12; ++n) {
         in = picture(160, 5);
         const auto t = upload(in);
-        out = read(filter.apply(t.Get(), size, 0.5f, 0));
+        out = read(filter.apply(t.Get(), size, 0.5f, 0, 3.2f));
     }
     printf("    grain %.2f -> %.2f\n", grainOf(in), grainOf(out));
     CHECK(grainOf(out) < grainOf(in) * 0.7);
@@ -678,7 +743,7 @@ TEST(webcam_filter_removes_grain_and_sharpens) {
     for (int n = 0; n < 2; ++n) {
         in = picture(200, 0);
         const auto t = upload(in);
-        out = read(filter.apply(t.Get(), size, 0.5f, 0));
+        out = read(filter.apply(t.Get(), size, 0.5f, 0, 1));
     }
     printf("    edge %d -> %d per pixel\n", steepest(in, 185, 215), steepest(out, 185, 215));
     CHECK(steepest(out, 185, 215) > steepest(in, 185, 215));
@@ -687,8 +752,8 @@ TEST(webcam_filter_removes_grain_and_sharpens) {
     CHECK_NEAR(out.at(170, 90) & 0xFF, 80, 1);  // nothing is left behind where the edge was
 
     const auto t = upload(in);
-    CHECK((read(filter.apply(t.Get(), size, 0, 0.5f)).at(40, 90) & 0xFF) > 95);
-    CHECK(filter.apply(t.Get(), size, 0, 0) == t.Get());
+    CHECK((read(filter.apply(t.Get(), size, 0, 0.5f, 1)).at(40, 90) & 0xFF) > 95);
+    CHECK(filter.apply(t.Get(), size, 0, 0, 1) == t.Get());
 }
 
 // ---------------------------------------------------------------- encoding and files

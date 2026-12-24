@@ -18,7 +18,7 @@ A native screen recorder for Windows 10 and 11 that puts sharp text and even fra
 
 ## Install
 
-Run `PixelCapture-1.2.0-setup.exe`. It does not need administrator rights and brings everything it needs. The installer is not code-signed, so Windows SmartScreen may show a warning.
+Run `PixelCapture-1.2.1-setup.exe`. It does not need administrator rights and brings everything it needs. The installer is not code-signed, so Windows SmartScreen may show a warning.
 
 Requirements: Windows 10 version 1903 or newer, 64-bit, and a graphics card with Direct3D 11.
 
@@ -57,7 +57,9 @@ It works with programs that support DirectShow cameras, which includes Chromium-
 
 Choose **Webcam** above the preview to fill the whole picture with it, without anything behind. PixelCapture uses the clearest mode the camera offers, up to 1920 × 1080. Under **Pointer and webcam**, **Clarity** removes grain and makes edges crisper, and **Brightness** helps in a dark room. Both also work while recording. They are ordinary image processing on the graphics card, without AI. If the camera is unplugged, PixelCapture opens it again when it returns.
 
-More light in the room helps a webcam the most: in the dark, cameras add grain and deliver fewer pictures per second.
+The webcam has its own frame rate, 30 FPS by default, because that is what cameras deliver. The screen keeps 60 FPS.
+
+If your face is softer than the background, the camera is focused too far away. Many webcams have no autofocus but a ring around the lens: turn it slowly until your eyes are sharp. Clean the lens, and put a lamp in front of you rather than behind. No filter can replace focus and light.
 
 ## Choosing a quality
 
