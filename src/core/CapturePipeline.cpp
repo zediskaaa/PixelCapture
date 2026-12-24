@@ -27,13 +27,12 @@ OpenedSource openCaptureSource(const RecordingConfig& config, UINT encoderVendor
         for (auto& d : listDisplays())
             if (d.monitor == monitor) o.display = d;
     } else {
-        const auto d = findDisplay(target.kind == SourceKind::Webcam ? std::wstring() : target.displayName);
+        const auto d = findDisplay(target.displayName);
         if (!d) throw Error("The selected display is not connected");
         o.display = *d;
     }
     o.device = GraphicsDevice::create(o.display.adapter);
-    const bool camera = target.kind == SourceKind::Webcam;
-    const bool wgc = camera || graphicsCaptureSupported();
+    const bool wgc = graphicsCaptureSupported();
     bool foreignDevice = false;
     if (encoderVendor && o.device->vendorId() != encoderVendor) {
         auto other = GraphicsDevice::createForVendor(encoderVendor);
@@ -43,10 +42,6 @@ OpenedSource openCaptureSource(const RecordingConfig& config, UINT encoderVendor
         foreignDevice = true;
     }
 
-    if (camera) {
-        o.source = createWebcamSource(o.device, config.webcam);
-        return o;
-    }
     if (window) {
         if (!wgc) throw Error("Window recording needs Windows 10 version 1903 or newer");
         o.source = createGraphicsCaptureSource(o.device, nullptr, target.window, config.captureCursor);
@@ -86,9 +81,7 @@ CapturePipeline::CapturePipeline(const RecordingConfig& config, OpenedSource ope
     const Rect crop = captureCrop(config_, opened_.source->size());
     output_ = resolveOutputSize({crop.width, crop.height}, config_);
     compositor_ = std::make_unique<Compositor>(opened_.device, output_);
-    if (config_.webcam.enabled && !opened_.source->webcam()) webcam_ = std::make_unique<Webcam>(opened_.device, config_.webcam.deviceId);
-    options_ = {config_.captureCursor, config_.highlightCursor, config_.showClicks, config_.webcam.x, config_.webcam.y, config_.webcam.size,
-                config_.webcam.clarity, config_.webcam.brightness};
+    options_ = {config_.captureCursor, config_.highlightCursor, config_.showClicks};
     stop_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
 }
 
@@ -98,7 +91,6 @@ CapturePipeline::~CapturePipeline() {
     lastFrame_.reset();
     backBuffer_.Reset();
     swapChain_.Reset();
-    webcam_.reset();
     CloseHandle(stop_);
 }
 
@@ -147,16 +139,6 @@ void CapturePipeline::setOptions(const LiveOptions& options) {
     optionsChanged_ = true;
 }
 
-void CapturePipeline::setCamera(std::shared_ptr<CameraFeed> feed) {
-    std::lock_guard lock(optionsMutex_);
-    camera_ = std::move(feed);
-}
-
-std::shared_ptr<CameraFeed> CapturePipeline::camera() {
-    std::lock_guard lock(optionsMutex_);
-    return camera_;
-}
-
 void CapturePipeline::requestScreenshot(std::filesystem::path file, ScreenshotDone done) {
     std::lock_guard lock(screenshotMutex_);
     screenshotFile_ = std::move(file);
@@ -174,7 +156,7 @@ void CapturePipeline::fail(const std::string& message) {
     if (events_.failed) events_.failed(message);
 }
 
-// A recording keeps the size it began with. The preview and the camera follow the window.
+// A recording keeps the size it began with. The preview follows the window.
 void CapturePipeline::followSourceSize() {
     if (encoder_ || !opened_.source->texture()) return;
     const Rect crop = captureCrop(config_, opened_.source->size());
@@ -200,9 +182,6 @@ bool CapturePipeline::refresh() {
         options = options_;
         dirty |= std::exchange(optionsChanged_, false);
     }
-    Webcam* const camera = webcam_ ? webcam_.get() : source.webcam();
-    if (camera) camera->setLook(options.webcamClarity, options.webcamBrightness);
-    if (source.webcam()) options.captureCursor = options.highlightCursor = options.showClicks = false;
     switch (source.poll()) {
         case CaptureSource::Poll::NewFrame:
             ++counters_.captured;
@@ -214,13 +193,6 @@ bool CapturePipeline::refresh() {
             if (!failed_.exchange(true) && events_.sourceClosed) events_.sourceClosed();
             return false;
         case CaptureSource::Poll::NoChange: break;
-    }
-
-    if (webcam_) dirty |= webcam_->update();
-    if (camera) {
-        const auto error = camera->error();
-        if (!error.empty() && !webcamErrorShown_ && events_.warning) events_.warning("Webcam: " + error);
-        webcamErrorShown_ = !error.empty();
     }
 
     const Rect crop = captureCrop(config_, source.size());
@@ -263,13 +235,6 @@ bool CapturePipeline::refresh() {
             compositor_->drawClick({c.x, c.y, std::clamp(float(now - c.at) / float(kClickDuration), 0.0f, 1.0f), c.right});
     if (options.captureCursor)
         if (const auto* cursor = source.cursor()) compositor_->drawCursor(*cursor, crop);
-    if (webcam_ && webcam_->texture()) {
-        WebcamConfig w = config_.webcam;
-        w.x = options.webcamX;
-        w.y = options.webcamY;
-        w.size = options.webcamSize;
-        compositor_->drawWebcam(webcam_->texture(), webcam_->size(), w);
-    }
     return true;
 }
 
@@ -282,8 +247,7 @@ void CapturePipeline::previewLoop() {
         reportView();
         while (WaitForSingleObject(stop_, 0) != WAIT_OBJECT_0) {
             const bool visible = preview_ && preview_->visible;
-            const auto feed = camera();
-            const int fps = std::max(visible ? std::clamp(preview_->maxFps.load(), 1, 60) : 4, feed ? feed->wantedFps() : 0);
+            const int fps = visible ? std::clamp(preview_->maxFps.load(), 1, 60) : 4;
             next = std::max(next + kTicksPerSecond / fps, nowTicks());
             if (!timer.waitUntil(next, stop_)) break;
             reportView();
@@ -292,14 +256,10 @@ void CapturePipeline::previewLoop() {
                 std::lock_guard lock(screenshotMutex_);
                 pending = !screenshotFile_.empty();
             }
-            if (!visible && !pending && !feed) {
-                feedCamera(false);  // lets go of a feed that was just switched off
-                continue;
-            }
+            if (!visible && !pending) continue;
             const bool changed = refresh();
             if (failed_) break;
             presentPreview(changed);
-            feedCamera(changed);
             takeScreenshot();
         }
     } catch (const std::exception& e) {
@@ -314,6 +274,8 @@ void CapturePipeline::captureLoop() {
     PreciseTimer timer;
     const int64_t fps = config_.fps;
     const auto mediaOf = [fps](int64_t index) { return (index * kTicksPerSecond + fps - 1) / fps; };
+    // Windows are not updated in step with the display before Windows 11.
+    SamplingPhase phase(double(fps), config_.target.kind == SourceKind::Window ? 0 : opened_.display.refreshHz);
     int64_t next = 0;
     try {
         bool stopping = false;
@@ -325,12 +287,11 @@ void CapturePipeline::captureLoop() {
                     const bool changed = refresh();
                     changedWhilePaused_ |= changed;
                     presentPreview(changed);
-                    feedCamera(changed);
                     takeScreenshot();
                 }
                 continue;
             }
-            stopping = !timer.waitUntil(clock_->wallTime(mediaOf(next)), stop_);
+            stopping = !timer.waitUntil(clock_->wallTime(mediaOf(next)) + phase.offset(), stop_);
             if (stopping) break;
             if (clock_->paused()) continue;
             const int64_t due = clock_->mediaTime(nowTicks()) * fps / kTicksPerSecond;
@@ -339,12 +300,14 @@ void CapturePipeline::captureLoop() {
                 counters_.dropsCapture += uint64_t(due - next);
                 next = due;
             }
+            const Ticks sampled = nowTicks();
+            const auto pictures = counters_.captured.load();
             const bool changed = refresh();
             if (failed_) break;
+            if (counters_.captured != pictures) phase.observe(sampled - opened_.source->arrivedAt());
             emitFrame(next, changed || std::exchange(changedWhilePaused_, false));
             ++next;
             presentPreview(changed);
-            feedCamera(changed);
             takeScreenshot();
         }
         // The last picture stays on screen until the exact end of the recording.
@@ -498,45 +461,6 @@ void CapturePipeline::presentPreview(bool changed) {
         return;
     }
     previewStale_ = false;
-}
-
-void CapturePipeline::feedCamera(bool changed) {
-    const auto feed = camera();
-    if (feed != cameraShown_) {
-        cameraShown_ = feed;
-        cameraCompositor_.reset();
-        cameraStale_ = true;
-        nextCamera_ = 0;
-    }
-    cameraStale_ |= changed;
-    if (!feed) return;
-    try {
-        // The camera has a fixed size, so the picture is drawn a second time on a canvas of its own.
-        if (!cameraCompositor_) cameraCompositor_ = std::make_unique<Compositor>(opened_.device, CameraFeed::size());
-        feed->beat();
-        if (cameraCompositor_->readbackPending()) {
-            AVFrame target{};
-            feed->prepare(target);
-            cameraCompositor_->finishReadback(&target);
-            feed->publish();
-        }
-        const Ticks now = nowTicks();
-        cameraStale_ |= now > nextCamera_ + kTicksPerSecond;  // a still screen, once in a while
-        if (!cameraStale_ || now < nextCamera_) return;
-        nextCamera_ = now + kTicksPerSecond / feed->wantedFps() - 4 * kTicksPerMs;
-        SourceView view;
-        view.texture = compositor_->canvasView();
-        view.size = output_;
-        view.crop = {0, 0, output_.width, output_.height};
-        cameraCompositor_->drawSource(view);
-        cameraCompositor_->beginReadback(AV_PIX_FMT_NV12, 0);
-        cameraStale_ = false;
-    } catch (const std::exception& e) {
-        // A camera problem must never stop a recording.
-        setCamera(nullptr);
-        logError("Virtual camera: {}", e.what());
-        if (events_.warning) events_.warning(std::string("The virtual camera stopped. ") + e.what());
-    }
 }
 
 void CapturePipeline::takeScreenshot() {

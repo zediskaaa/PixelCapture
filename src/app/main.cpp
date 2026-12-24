@@ -41,16 +41,8 @@ int main(int argc, char** argv) {
         pc::ComScope com;
         return probeEncoders();
     }
-    // Run by Setup and by the uninstaller.
-    if (argc > 1 && (qstrcmp(argv[1], "--install-camera") == 0 || qstrcmp(argv[1], "--remove-camera") == 0)) {
-        try {
-            if (qstrcmp(argv[1], "--install-camera") == 0) pc::installCamera(pc::cameraDirectory());
-            else pc::removeCamera();
-            return 0;
-        } catch (const std::exception&) {
-            return 1;
-        }
-    }
+    // The uninstaller of an installation that began with version 1.1 or 1.2 still asks for this.
+    if (argc > 1 && qstrcmp(argv[1], "--remove-camera") == 0) return 0;
     QApplication app(argc, argv);
     QCoreApplication::setApplicationName(QStringLiteral("PixelCapture"));
     QCoreApplication::setApplicationVersion(QStringLiteral(PIXELCAPTURE_VERSION));

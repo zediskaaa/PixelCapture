@@ -1,5 +1,7 @@
 #include "AppSettings.h"
 
+#include "Sources.h"
+
 #include <QDir>
 #include <QPoint>
 #include <QSettings>
@@ -17,12 +19,13 @@ template <class E> E readEnum(const QSettings& s, const char* key, E fallback, i
     const int v = s.value(QLatin1String(key), int(fallback)).toInt();
     return v >= 0 && v < count ? E(v) : fallback;
 }
-constexpr int kSettingsVersion = 4;
+constexpr int kSettingsVersion = 5;
 }  // namespace
 
 const std::vector<Preset>& presets() {
     static const std::vector<Preset> list = {
-        {"Recommended", "Sharp at the original size, smooth, plays everywhere", 60, Quality::Ultra, ChromaMode::Yuv420, VideoCodec::H264},
+        {"Recommended", "Sharp at the original size, as smooth as the display", 0, Quality::Ultra, ChromaMode::Yuv420, VideoCodec::H264},
+        {"For sharing", "60 FPS, the most that YouTube and most sites keep", 60, Quality::Ultra, ChromaMode::Yuv420, VideoCodec::H264},
         {"High performance", "120 FPS on the graphics card's encoder", 120, Quality::High, ChromaMode::Yuv420, VideoCodec::H264},
         {"Code and text", "Full colour detail for small text, encoded on the CPU", 30, Quality::VisuallyLossless, ChromaMode::Yuv444, VideoCodec::H264},
         {"Lossless archive", "Every pixel exactly as on screen, large files", 60, Quality::TrueLossless, ChromaMode::Rgb, VideoCodec::H264},
@@ -30,7 +33,11 @@ const std::vector<Preset>& presets() {
     return list;
 }
 
-int presetFps(const RecordingConfig& c, const Preset& p) { return c.target.kind == SourceKind::Webcam ? std::min(p.fps, 30) : p.fps; }
+int presetFps(const RecordingConfig& c, const Preset& p) {
+    if (p.fps) return p.fps;
+    const auto d = findDisplay(c.target.displayName);
+    return d ? smoothFps(d->refreshHz, {d->rect.width, d->rect.height}) : 60;
+}
 
 void applyPreset(RecordingConfig& c, const Preset& p) {
     c.fps = presetFps(c, p);
@@ -58,12 +65,6 @@ int matchingPreset(const RecordingConfig& c) {
 
 AppSettings::AppSettings(QObject* parent) : QObject(parent) { load(); }
 
-void AppSettings::setSourceKind(SourceKind kind) {
-    auto& r = recording;
-    if ((kind == SourceKind::Webcam) != (r.target.kind == SourceKind::Webcam)) std::swap(r.fps, otherFps_);
-    r.target.kind = kind;
-}
-
 QString AppSettings::dataDir() {
     const auto custom = qEnvironmentVariable("PIXELCAPTURE_DATA_DIR");  // used by tests
     return custom.isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QStringLiteral("/PixelCapture") : custom;
@@ -81,7 +82,7 @@ void AppSettings::load() {
     const auto real = [&](const char* k, float d, float lo, float hi) { return std::clamp(s.value(QLatin1String(k), d).toFloat(), lo, hi); };
     auto& r = recording;
 
-    r.target.kind = readEnum(s, "source/kind", SourceKind::Display, 4);
+    r.target.kind = readEnum(s, "source/kind", SourceKind::Display, 3);
     if (r.target.kind == SourceKind::Window) r.target.kind = SourceKind::Display;  // window handles do not survive a restart
     r.target.displayName = text("source/display").toStdWString();
     const auto region = s.value(QStringLiteral("source/region")).toRect();
@@ -89,8 +90,6 @@ void AppSettings::load() {
     if (r.target.kind == SourceKind::Region && r.target.region.empty()) r.target.kind = SourceKind::Display;
     r.method = readEnum(s, "video/method", CaptureMethod::Auto, 3);
     r.fps = number("video/fps", 60, 1, 240);
-    otherFps_ = number("webcam/fps", 30, 1, 240);
-    if (r.target.kind == SourceKind::Webcam) std::swap(r.fps, otherFps_);
     r.outputSize = {number("video/width", 0, 0, 16384), number("video/height", 0, 0, 16384)};
     r.exactOutputSize = flag("video/exactSize", false);
     r.codec = readEnum(s, "video/codec", VideoCodec::H264, 4);
@@ -101,15 +100,6 @@ void AppSettings::load() {
     r.captureCursor = flag("overlay/cursor", true);
     r.highlightCursor = flag("overlay/highlight", false);
     r.showClicks = flag("overlay/clicks", false);
-    r.webcam.enabled = flag("webcam/enabled", false);
-    r.webcam.deviceId = text("webcam/device").toStdWString();
-    r.webcam.x = real("webcam/x", 0.98f, 0, 1);
-    r.webcam.y = real("webcam/y", 0.98f, 0, 1);
-    r.webcam.size = real("webcam/size", 0.22f, 0.08f, 0.6f);
-    // The filter of version 1.2.0 was a different one, so its setting does not carry over.
-    if (number("app/settingsVersion", 1, 1, 1000) >= 3) r.webcam.clarity = real("webcam/clarity", 0.5f, 0, 1);
-    // Until version 1.2.1 many cameras stayed too dark, so a brightness chosen then does not fit any more.
-    if (number("app/settingsVersion", 1, 1, 1000) >= 4) r.webcam.brightness = real("webcam/brightness", 0, -1, 1);
     r.audio.system.enabled = flag("audio/system", true);
     r.audio.system.deviceId = text("audio/systemDevice").toStdWString();
     r.audio.system.gain = real("audio/systemGain", 1, 0, 2);
@@ -124,10 +114,12 @@ void AppSettings::load() {
     r.outputDir = text("files/folder", defaultOutputDir()).toStdWString();
     r.filePrefix = text("files/prefix", QStringLiteral("PixelCapture")).toStdWString();
 
-    // Version 1.0.3 changed the defaults. Older files get them once, and the window says so.
-    if (s.contains(QStringLiteral("video/fps")) && number("app/settingsVersion", 1, 1, 1000) < 2 && matchingPreset(r) != 0) {
+    // Version 1.3 records at the rate of the display. Older files get the new defaults once, and the
+    // window says so.
+    const bool used = s.contains(QStringLiteral("video/fps"));
+    if ((!used || number("app/settingsVersion", 1, 1, 1000) < 5) && matchingPreset(r) != 0) {
         applyPreset(r, presets().front());
-        updatedDefaults = true;
+        updatedDefaults = used;
     }
 
     countdownSeconds = number("app/countdown", 3, 0, 10);
@@ -153,13 +145,12 @@ void AppSettings::save() {
     const auto put = [&](const char* k, const QVariant& v) { s.setValue(QLatin1String(k), v); };
     const auto& r = recording;
     put("app/settingsVersion", kSettingsVersion);
+    s.remove(QStringLiteral("webcam"));  // up to version 1.2
     put("source/kind", int(r.target.kind));
     put("source/display", w(r.target.displayName));
     put("source/region", QRect(r.target.region.x, r.target.region.y, r.target.region.width, r.target.region.height));
     put("video/method", int(r.method));
-    const bool camera = r.target.kind == SourceKind::Webcam;
-    put("video/fps", camera ? otherFps_ : r.fps);
-    put("webcam/fps", camera ? r.fps : otherFps_);
+    put("video/fps", r.fps);
     put("video/width", r.outputSize.width);
     put("video/height", r.outputSize.height);
     put("video/exactSize", r.exactOutputSize);
@@ -171,13 +162,6 @@ void AppSettings::save() {
     put("overlay/cursor", r.captureCursor);
     put("overlay/highlight", r.highlightCursor);
     put("overlay/clicks", r.showClicks);
-    put("webcam/enabled", r.webcam.enabled);
-    put("webcam/device", w(r.webcam.deviceId));
-    put("webcam/x", r.webcam.x);
-    put("webcam/y", r.webcam.y);
-    put("webcam/size", r.webcam.size);
-    put("webcam/clarity", r.webcam.clarity);
-    put("webcam/brightness", r.webcam.brightness);
     put("audio/system", r.audio.system.enabled);
     put("audio/systemDevice", w(r.audio.system.deviceId));
     put("audio/systemGain", r.audio.system.gain);

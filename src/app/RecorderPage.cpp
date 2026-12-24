@@ -52,7 +52,6 @@ RecorderPage::RecorderPage(Controller& controller, QWidget* parent) : QWidget(pa
     main->addWidget(preview_, 1);
     stats_ = buildStats();
     main->addWidget(stats_);
-    main->addWidget(buildCameraBar());
     main->addWidget(buildTransport());
     root->addLayout(main, 1);
     root->addWidget(buildPanel());
@@ -69,17 +68,8 @@ RecorderPage::RecorderPage(Controller& controller, QWidget* parent) : QWidget(pa
         progress_->setValue(int(f * 1000));
         summary_->setText(tr("Saving as %1 without re-encoding, %2 %").arg(w(fileExtension(config_.container)).mid(1).toUpper()).arg(int(f * 100)));
     });
-    connect(preview_, &PreviewWidget::webcamDragged, this, [this](QPointF p) {
-        // Centre the overlay under the pointer.
-        const float size = config_.webcam.size, height = size * 0.6f;
-        config_.webcam.x = std::clamp((float(p.x()) - size / 2) / (1 - size), 0.0f, 1.0f);
-        config_.webcam.y = std::clamp((float(p.y()) - height / 2) / (1 - height), 0.0f, 1.0f);
-        webcamCorner_->setCurrentIndex(webcamCorner_->count() - 1);
-        controller_.applyLiveOptions();
-        controller_.settings().touch();
-    });
     connect(&selector_, &RegionSelector::selected, this, [this](const QString& display, const QRect& r) {
-        controller_.settings().setSourceKind(SourceKind::Region);
+        config_.target.kind = SourceKind::Region;
         config_.target.displayName = display.toStdWString();
         config_.target.region = {r.x(), r.y(), r.width(), r.height()};
         Q_EMIT selectingRegion(false);
@@ -87,17 +77,15 @@ RecorderPage::RecorderPage(Controller& controller, QWidget* parent) : QWidget(pa
         changed(true);
     });
     connect(&selector_, &RegionSelector::cancelled, this, [this] {
-        if (config_.target.region.empty() && config_.target.kind == SourceKind::Region) controller_.settings().setSourceKind(SourceKind::Display);
+        if (config_.target.region.empty() && config_.target.kind == SourceKind::Region) config_.target.kind = SourceKind::Display;
         Q_EMIT selectingRegion(false);
         fillSources();
     });
     statsTimer_.setInterval(500);
     connect(&statsTimer_, &QTimer::timeout, this, &RecorderPage::updateStats);
     fillAudioDevices();
-    fillWebcams();
     loadSettings();
     fillSources();
-    if (config_.target.kind == SourceKind::Webcam) overlaySection_->expand();
     updateState();
 }
 
@@ -110,7 +98,6 @@ void RecorderPage::showEvent(QShowEvent* e) {
     if (controller_.state() == Controller::State::Idle) {
         fillSources();
         fillAudioDevices();
-        fillWebcams();
         loadSettings();
     }
 }
@@ -128,9 +115,9 @@ QWidget* RecorderPage::buildSourceBar() {
     inner->setContentsMargins(3, 3, 3, 3);
     inner->setSpacing(2);
     auto* group = new QButtonGroup(this);
-    const QString names[] = {tr("Display"), tr("Window"), tr("Region"), tr("Webcam")};
-    const Glyph glyphs[] = {Glyph::Display, Glyph::Window, Glyph::Region, Glyph::Webcam};
-    for (int i = 0; i < 4; ++i) {
+    const QString names[] = {tr("Display"), tr("Window"), tr("Region")};
+    const Glyph glyphs[] = {Glyph::Display, Glyph::Window, Glyph::Region};
+    for (int i = 0; i < 3; ++i) {
         kind_[i] = new QPushButton(theme::icon(glyphs[i]), QLatin1Char(' ') + names[i], segments);
         kind_[i]->setObjectName(QStringLiteral("segment"));
         kind_[i]->setCheckable(true);
@@ -154,14 +141,13 @@ QWidget* RecorderPage::buildSourceBar() {
         QTimer::singleShot(180, this, [this] { selector_.begin(); });
     };
     connect(group, &QButtonGroup::idClicked, this, [this, beginRegion](int id) {
-        controller_.settings().setSourceKind(SourceKind(id));
+        config_.target.kind = SourceKind(id);
         if (SourceKind(id) == SourceKind::Region && config_.target.region.empty()) {
             beginRegion();
             return;
         }
         fillSources();
         controller_.openTargetWindow();
-        if (SourceKind(id) == SourceKind::Webcam) overlaySection_->expand();  // clarity and brightness
         changed(true);
     });
     connect(selectRegion_, &QPushButton::clicked, this, beginRegion);
@@ -170,13 +156,13 @@ QWidget* RecorderPage::buildSourceBar() {
         if (config_.target.kind == SourceKind::Window) {
             config_.target.window = reinterpret_cast<HWND>(source_->currentData().toULongLong());
             controller_.openTargetWindow();
-        } else if (config_.target.kind == SourceKind::Webcam) {
-            config_.webcam.deviceId = source_->currentData().toString().toStdWString();
-            webcam_->setCurrentIndex(std::max(webcam_->findData(source_->currentData()), 0));
         } else {
             const auto name = source_->currentData().toString().toStdWString();
             if (config_.target.kind == SourceKind::Region && name != config_.target.displayName) config_.target.region.x = config_.target.region.y = 0;
+            const bool recommended = matchingPreset(config_) == 0;
             config_.target.displayName = name;
+            if (recommended) config_.fps = presetFps(config_, presets().front());  // the new display may be faster
+            showFps();
         }
         changed(true);
     });
@@ -204,10 +190,6 @@ void RecorderPage::fillSources() {
             if (isVisible()) controller_.restartPreview();
         }
         source_->setCurrentIndex(index);
-    } else if (kind == SourceKind::Webcam) {
-        fillWebcams();
-        for (int i = 0; i < webcam_->count(); ++i) source_->addItem(theme::icon(Glyph::Webcam, theme::kMuted), webcam_->itemText(i), webcam_->itemData(i));
-        source_->setCurrentIndex(webcam_->currentIndex());
     } else {
         int n = 1, current = 0;
         for (const auto& d : listDisplays()) {
@@ -221,8 +203,6 @@ void RecorderPage::fillSources() {
         source_->setCurrentIndex(current);
         if (source_->count()) config_.target.displayName = source_->currentData().toString().toStdWString();
     }
-    showWebcamRows();
-    showFps();  // the webcam has its own
     updateSummary();
 }
 
@@ -297,46 +277,6 @@ QWidget* RecorderPage::buildTransport() {
     return bar;
 }
 
-// Starts and stops the virtual camera, and says while the picture is shared with other programs.
-QWidget* RecorderPage::buildCameraBar() {
-    auto* bar = new QFrame(this);
-    bar->setObjectName(QStringLiteral("cameraBar"));
-    auto* layout = new QHBoxLayout(bar);
-    layout->setContentsMargins(12, 6, 6, 6);
-    layout->setSpacing(10);
-    cameraDot_ = new QLabel(bar);
-    cameraDot_->setFixedSize(8, 8);
-    layout->addWidget(cameraDot_);
-    cameraText_ = new QLabel(bar);
-    cameraText_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-    layout->addWidget(cameraText_, 1);
-    cameraButton_ = new QPushButton(bar);
-    layout->addWidget(cameraButton_);
-    connect(cameraButton_, &QPushButton::clicked, this, [this] { controller_.setCameraOn(!controller_.cameraOn()); });
-    cameraTimer_.setInterval(500);
-    connect(&cameraTimer_, &QTimer::timeout, this, &RecorderPage::updateCamera);
-    connect(&controller_, &Controller::cameraChanged, this, &RecorderPage::updateCamera);
-    connect(&controller_, &Controller::stateChanged, this, &RecorderPage::updateCamera);
-    updateCamera();
-    return bar;
-}
-
-void RecorderPage::updateCamera() {
-    const bool on = controller_.cameraOn(), used = controller_.cameraInUse();
-    on ? cameraTimer_.start() : cameraTimer_.stop();
-    const auto state = controller_.state();
-    cameraButton_->setEnabled(state != Controller::State::Starting && state != Controller::State::Finishing);
-    cameraButton_->setText(on ? tr("Stop virtual camera") : tr("Start virtual camera"));
-    cameraDot_->setVisible(on);
-    if (!on) {
-        cameraText_->setText(tr("Show this picture as a webcam in your browser or apps"));
-        return;
-    }
-    cameraDot_->setStyleSheet(QStringLiteral("border-radius: 4px; background: %1;").arg((used ? theme::kGood : theme::kMuted).name()));
-    cameraText_->setText(used ? tr("Virtual camera is on and in use by another program")
-                              : tr("Virtual camera is on. Choose “PixelCapture Virtual Camera” in your browser or app."));
-}
-
 QWidget* RecorderPage::buildStats() {
     auto* box = new QWidget(this);
     auto* grid = new QGridLayout(box);
@@ -400,7 +340,7 @@ QWidget* RecorderPage::buildPanel() {
     layout->addWidget(separator());
     layout->addWidget(new CollapsibleSection(tr("Audio"), buildAudioGroup(), true));
     layout->addWidget(separator());
-    layout->addWidget(overlaySection_ = new CollapsibleSection(tr("Pointer and webcam"), buildOverlayGroup(), false));
+    layout->addWidget(new CollapsibleSection(tr("Pointer"), buildOverlayGroup(), false));
     layout->addWidget(separator());
     layout->addWidget(new CollapsibleSection(tr("Advanced"), buildAdvancedGroup(), false));
     layout->addStretch(1);
@@ -438,7 +378,7 @@ QWidget* RecorderPage::buildVideoGroup() {
     sizeLayout->addWidget(customHeight_, 1);
 
     fps_ = new CalmComboBox;
-    for (const int f : {24, 30, 60, 90, 120, 144, 165, 240}) fps_->addChoice(tr("%1 FPS").arg(f), f);
+    for (const int f : {24, 30, 60, 75, 90, 100, 120, 144, 165, 240}) fps_->addChoice(tr("%1 FPS").arg(f), f);
     fps_->addChoice(tr("Custom"), -1);
     customFps_ = new QSpinBox;
     customFps_->setRange(1, 240);
@@ -532,26 +472,6 @@ QWidget* RecorderPage::buildOverlayGroup() {
     cursor_ = new Switch;
     highlight_ = new Switch;
     clicks_ = new Switch;
-    webcamOn_ = new Switch;
-    webcam_ = new CalmComboBox;
-    webcamCorner_ = new CalmComboBox;
-    webcamCorner_->addChoice(tr("Bottom right"), QPointF(0.98, 0.98));
-    webcamCorner_->addChoice(tr("Bottom left"), QPointF(0.02, 0.98));
-    webcamCorner_->addChoice(tr("Top right"), QPointF(0.98, 0.02));
-    webcamCorner_->addChoice(tr("Top left"), QPointF(0.02, 0.02));
-    webcamCorner_->addChoice(tr("Custom"), QPointF(-1, -1));
-    webcamCorner_->setToolTip(tr("Drag inside the preview to place the webcam freely"));
-    webcamSize_ = new QSlider(Qt::Horizontal);
-    webcamSize_->setRange(8, 60);
-    webcamRows_ = column({makeRow(tr("Camera"), webcam_), makeRow(tr("Position"), webcamCorner_), makeRow(tr("Size"), webcamSize_)});
-    webcamClarity_ = new QSlider(Qt::Horizontal);
-    webcamClarity_->setRange(0, 100);
-    webcamClarity_->setToolTip(tr("Removes grain and makes edges crisper. 0 shows the picture as the camera delivers it."));
-    webcamBrightness_ = new QSlider(Qt::Horizontal);
-    webcamBrightness_->setRange(-100, 100);
-    webcamBrightness_->setToolTip(tr("The middle leaves the brightness as it is"));
-    webcamLook_ = column({makeRow(tr("Clarity"), webcamClarity_), makeRow(tr("Brightness"), webcamBrightness_)});
-
     const auto bind = [this](Switch* s, bool& value, bool reopen) {
         connect(s, &Switch::toggled, this, [this, &value, reopen](bool on) {
             if (loading_) return;
@@ -564,36 +484,7 @@ QWidget* RecorderPage::buildOverlayGroup() {
     bind(cursor_, config_.captureCursor, true);
     bind(highlight_, config_.highlightCursor, false);
     bind(clicks_, config_.showClicks, false);
-    bind(webcamOn_, config_.webcam.enabled, true);
-    connect(webcamOn_, &Switch::toggled, this, &RecorderPage::showWebcamRows);
-    connect(webcam_, &QComboBox::activated, this, [this] {
-        config_.webcam.deviceId = webcam_->currentData().toString().toStdWString();
-        changed(true);
-    });
-    connect(webcamCorner_, &QComboBox::activated, this, [this] {
-        const auto p = webcamCorner_->currentData().toPointF();
-        if (p.x() < 0) return;
-        config_.webcam.x = float(p.x());
-        config_.webcam.y = float(p.y());
-        controller_.applyLiveOptions();
-        changed(false);
-    });
-    connect(webcamSize_, &QSlider::valueChanged, this, [this](int v) {
-        if (loading_) return;
-        config_.webcam.size = float(v) / 100;
-        controller_.applyLiveOptions();
-        controller_.settings().touch();
-    });
-    for (auto [slider, value] : {std::pair{webcamClarity_, &config_.webcam.clarity}, std::pair{webcamBrightness_, &config_.webcam.brightness}})
-        connect(slider, &QSlider::valueChanged, this, [this, value](int v) {
-            if (loading_) return;
-            *value = float(v) / 100;
-            controller_.applyLiveOptions();
-            controller_.settings().touch();
-        });
-    pointerRows_ = column({makeRow(tr("Show pointer"), cursor_), makeRow(tr("Highlight pointer"), highlight_), makeRow(tr("Show clicks"), clicks_)});
-    webcamSwitch_ = makeRow(tr("Webcam"), webcamOn_);
-    return column({pointerRows_, webcamSwitch_, webcamRows_, webcamLook_});
+    return column({makeRow(tr("Show pointer"), cursor_), makeRow(tr("Highlight pointer"), highlight_), makeRow(tr("Show clicks"), clicks_)});
 }
 
 QWidget* RecorderPage::buildAdvancedGroup() {
@@ -638,25 +529,6 @@ void RecorderPage::fillAudioDevices() {
     }
 }
 
-// With the webcam as the source there is no pointer and nothing to place it on.
-void RecorderPage::showWebcamRows() {
-    const bool whole = config_.target.kind == SourceKind::Webcam, overlay = !whole && config_.webcam.enabled;
-    pointerRows_->setVisible(!whole);
-    webcamSwitch_->setVisible(!whole);
-    webcamRows_->setVisible(overlay);
-    webcamLook_->setVisible(whole || overlay);
-    preview_->setWebcamPlacement(overlay);
-}
-
-void RecorderPage::fillWebcams() {
-    webcam_->clear();
-    const auto cameras = listWebcams();
-    for (const auto& c : cameras) webcam_->addItem(w(c.name), w(c.id));
-    if (cameras.empty()) webcam_->addItem(tr("No camera found"), QString());
-    const int i = webcam_->findData(w(config_.webcam.deviceId));
-    webcam_->setCurrentIndex(std::max(i, 0));
-}
-
 void RecorderPage::showFps() {
     const bool was = std::exchange(loading_, true);
     const int index = fps_->findData(config_.fps);
@@ -687,17 +559,6 @@ void RecorderPage::loadSettings() {
     cursor_->setChecked(c.captureCursor);
     highlight_->setChecked(c.highlightCursor);
     clicks_->setChecked(c.showClicks);
-    webcamOn_->setChecked(c.webcam.enabled);
-    showWebcamRows();
-    webcamClarity_->setValue(int(std::lround(c.webcam.clarity * 100)));
-    webcamBrightness_->setValue(int(std::lround(c.webcam.brightness * 100)));
-    webcamSize_->setValue(int(std::lround(c.webcam.size * 100)));
-    int corner = webcamCorner_->count() - 1;
-    for (int i = 0; i < corner; ++i) {
-        const auto p = webcamCorner_->itemData(i).toPointF();
-        if (std::abs(p.x() - c.webcam.x) < 0.005 && std::abs(p.y() - c.webcam.y) < 0.005) corner = i;
-    }
-    webcamCorner_->setCurrentIndex(corner);
     codec_->select(int(c.codec));
     encoder_->select(int(c.backend));
     chroma_->select(int(c.chroma));
@@ -739,8 +600,6 @@ void RecorderPage::updateSummary() {
     if (config_.target.kind == SourceKind::Window) {
         const auto r = windowFrame(config_.target.window);
         if (!minimised) source = {r.width, r.height};
-    } else if (config_.target.kind == SourceKind::Webcam) {
-        // Known once the camera runs.
     } else if (const auto d = findDisplay(config_.target.displayName)) {
         const auto r = captureCrop(config_, {d->rect.width, d->rect.height});
         source = {r.width, r.height};
@@ -751,8 +610,7 @@ void RecorderPage::updateSummary() {
         if (size.width > source.width + 1) advice << tr("This resolution is larger than the source. It adds no detail and needs more performance. Native is the best choice.");
         else if (size.width < source.width - 1) advice << tr("This resolution is smaller than the source, so small text loses detail. Native is the sharpest choice.");
     }
-    const bool camera = config_.target.kind == SourceKind::Webcam;
-    if (const auto d = findDisplay(config_.target.displayName); !camera && d && d->refreshHz > 1 && config_.fps > d->refreshHz + 1)
+    if (const auto d = findDisplay(config_.target.displayName); d && d->refreshHz > 1 && config_.fps > d->refreshHz + 1)
         advice << tr("The display shows %1 pictures per second. A higher frame rate only repeats them.").arg(std::lround(d->refreshHz));
     advice_->setText(advice.join(QLatin1Char('\n')));
     advice_->setVisible(!advice.isEmpty());
@@ -762,8 +620,7 @@ void RecorderPage::updateSummary() {
         return;
     }
     auto out = source.empty() ? Size{} : resolveOutputSize(source, config_);
-    if (camera) out = {preview_->pictureSize().width(), preview_->pictureSize().height()};
-    const auto text = (minimised ? tr("Minimised") : camera && out.empty() ? tr("Webcam") : tr("%1 × %2").arg(out.width).arg(out.height)) + tr("  ·  %1 FPS  ·  %2").arg(config_.fps);
+    const auto text = (minimised ? tr("Minimised") : tr("%1 × %2").arg(out.width).arg(out.height)) + tr("  ·  %1 FPS  ·  %2").arg(config_.fps);
     summary_->setText(text.arg(encoder.section(QStringLiteral(" ·"), 0, 0)));
     summary_->setToolTip(text.arg(encoder));
 }
@@ -789,8 +646,8 @@ void RecorderPage::updateState() {
     screenshot_->setEnabled(idle || active);
     // Encoder and source settings are fixed once a file has been started; volume is not.
     for (QWidget* x : std::initializer_list<QWidget*>{preset_, size_, customSize_, fps_, customFps_, quality_, systemOn_, systemDevice_, micOn_, micDevice_, noise_,
-                                                      webcamOn_, webcam_, codec_, encoder_, chroma_, container_, method_, audioCodec_, tracks_, rate_, bitrate_,
-                                                      source_, selectRegion_, refreshSources_, kind_[0], kind_[1], kind_[2], kind_[3]})
+                                                      codec_, encoder_, chroma_, container_, method_, audioCodec_, tracks_, rate_, bitrate_,
+                                                      source_, selectRegion_, refreshSources_, kind_[0], kind_[1], kind_[2]})
         x->setEnabled(idle);
     stats_->setVisible(active);
     if (active) {

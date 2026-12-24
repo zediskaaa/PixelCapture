@@ -171,10 +171,10 @@ void FloatingToolbar::showAtSavedPosition() {
     audioButton_->setChecked(false);
     movedUp_ = 0;
     // Before the first picture. A toolbar that Windows will not hide stays away altogether;
-    // recordings of a single window or of the webcam never contain it.
+    // recordings of a single window never contain it.
     const bool hide = controller_.settings().excludeOwnWindows;
     const auto kind = controller_.settings().recording.target.kind;
-    if (!excludeFromCapture(this, hide) && hide && kind != pc::SourceKind::Window && kind != pc::SourceKind::Webcam) {
+    if (!excludeFromCapture(this, hide) && hide && kind != pc::SourceKind::Window) {
         pc::logWarn("The toolbar is not shown because Windows cannot keep it out of the recording");
         return;
     }

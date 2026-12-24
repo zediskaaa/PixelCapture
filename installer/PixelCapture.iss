@@ -1,7 +1,9 @@
 ; Built by scripts\package.ps1, which fills dist\PixelCapture first.
 #ifndef AppVersion
-  #define AppVersion "1.2.3"
+  #define AppVersion "1.3.0"
 #endif
+#define OldCamera "{{6E2B0B53-3C0E-4B0E-9F0B-5C7A3D1E8A41}"
+#define VideoDevices "{{860BB310-5D01-11D0-BD3B-00A0C911CE86}"
 
 [Setup]
 AppId={{B3E1C1F0-6E0B-4C53-9C0D-7A54C2B7D6F1}
@@ -39,19 +41,22 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 
 [InstallDelete]
 Type: files; Name: "{app}\*.dll"
+; The virtual camera of versions 1.1 and 1.2
+Type: filesandordirs; Name: "{app}\camera"
+
+[Registry]
+; The same: programs would still list the camera.
+Root: HKA; Subkey: "Software\Classes\CLSID\{#OldCamera}"; ValueType: none; Flags: deletekey dontcreatekey
+Root: HKA; Subkey: "Software\Classes\WOW6432Node\CLSID\{#OldCamera}"; ValueType: none; Flags: deletekey dontcreatekey
+Root: HKA; Subkey: "Software\Classes\CLSID\{#VideoDevices}\Instance\{#OldCamera}"; ValueType: none; Flags: deletekey dontcreatekey
+Root: HKA; Subkey: "Software\Classes\WOW6432Node\CLSID\{#VideoDevices}\Instance\{#OldCamera}"; ValueType: none; Flags: deletekey dontcreatekey
 
 [Files]
-Source: "..\dist\PixelCapture\*"; DestDir: "{app}"; Excludes: "\camera\*"; Flags: ignoreversion recursesubdirs createallsubdirs
-; Browsers may have these loaded. They are only replaced when their own version changes.
-Source: "..\dist\PixelCapture\camera\*"; DestDir: "{app}\camera"; Flags: uninsrestartdelete
+Source: "..\dist\PixelCapture\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{autoprograms}\PixelCapture"; Filename: "{app}\PixelCapture.exe"
 Name: "{autodesktop}\PixelCapture"; Filename: "{app}\PixelCapture.exe"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\PixelCapture.exe"; Parameters: "--install-camera"; StatusMsg: "Setting up the virtual camera..."; Flags: runhidden
 Filename: "{app}\PixelCapture.exe"; Description: "{cm:LaunchProgram,PixelCapture}"; Flags: nowait postinstall skipifsilent
-
-[UninstallRun]
-Filename: "{app}\PixelCapture.exe"; Parameters: "--remove-camera"; Flags: runhidden; RunOnceId: "RemoveCamera"

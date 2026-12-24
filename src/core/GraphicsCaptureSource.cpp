@@ -134,6 +134,7 @@ public:
         {
             std::lock_guard lock(mutex_);
             std::swap(frame, latest_);
+            arrivedAt_ = latestAt_;
         }
         if (!frame) return Poll::NoChange;
         const auto access = frame.Surface().as<::Windows::Graphics::DirectX::Direct3D11::IDirect3DDxgiInterfaceAccess>();
@@ -209,6 +210,7 @@ private:
         std::lock_guard lock(mutex_);
         if (latest_) latest_.Close();
         latest_ = std::move(newest);
+        latestAt_ = nowTicks();
     }
 
     void ensureTexture(Size size, DXGI_FORMAT format) {
@@ -240,6 +242,7 @@ private:
     winrt::Windows::Graphics::SizeInt32 poolSize_{};
     std::mutex mutex_;
     wgc::Direct3D11CaptureFrame latest_{nullptr};
+    Ticks latestAt_ = 0;
     std::atomic<bool> isClosed_ = false;
     ComPtr<ID3D11Texture2D> texture_;
     ComPtr<ID3D11ShaderResourceView> view_;

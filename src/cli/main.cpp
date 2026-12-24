@@ -19,20 +19,18 @@ BOOL WINAPI onConsoleEvent(DWORD) {
 
 constexpr const char* kUsage = R"(PixelCapture command line
 
-  pixelcapture-cli list                      displays, windows, audio devices, cameras
+  pixelcapture-cli list                      displays, windows, audio devices
   pixelcapture-cli encoders                  test every encoder on this computer
   pixelcapture-cli record [options]          record for --seconds, or until Ctrl+C
   pixelcapture-cli screenshot --out FILE.png [source options]
-  pixelcapture-cli camera [options]          feed the virtual camera for --seconds, or until Ctrl+C
-  pixelcapture-cli install-camera | remove-camera
   pixelcapture-cli verify FILE
   pixelcapture-cli remux INPUT OUTPUT
   pixelcapture-cli recover JOURNAL_DIR       repair interrupted recordings
 
-Source:   --display \\.\DISPLAY1 | --window-title TEXT | --region X,Y,W,H | --webcam-only   --method auto|wgc|dxgi
+Source:   --display \\.\DISPLAY1 | --window-title TEXT | --region X,Y,W,H  --method auto|wgc|dxgi
 Video:    --fps N  --size WxH  --codec h264|hevc|av1|ffv1  --encoder auto|nvenc|amf|qsv|cpu
           --quality standard|high|ultra|visual|lossless  --chroma 420|444|rgb
-          --no-cursor --highlight --clicks --webcam --clarity 0..1 --brightness -1..1
+          --no-cursor --highlight --clicks
 Audio:    --no-system --mic --denoise --tracks mixed|separate|both --audio-codec aac|flac|pcm
 Output:   --out-dir DIR --prefix NAME --container mkv|mp4|mov --journal-dir DIR
 Control:  --seconds S --pause-at S --pause-for S --stats
@@ -55,7 +53,6 @@ int listEverything() {
                           toUtf8(w.title), w.isProtected ? "  (protected)" : w.size.empty() ? "  (minimised)" : ""));
     for (const auto& a : listAudioDevices(AudioKind::System)) print(std::format("output   {}{}\n", toUtf8(a.name), a.isDefault ? "  (default)" : ""));
     for (const auto& a : listAudioDevices(AudioKind::Microphone)) print(std::format("input    {}{}\n", toUtf8(a.name), a.isDefault ? "  (default)" : ""));
-    for (const auto& c : listWebcams()) print(std::format("camera   {}\n", toUtf8(c.name)));
     return 0;
 }
 
@@ -77,14 +74,6 @@ int run(std::vector<std::string> args) {
         for (const auto& e : probeEncoders()) print(std::format("{:12} {}\n", e.name, e.available ? "available" : "unavailable: " + e.detail));
         return 0;
     }
-    if (command == "install-camera") {
-        installCamera(cameraDirectory());
-        return 0;
-    }
-    if (command == "remove-camera") {
-        removeCamera();
-        return 0;
-    }
     if (command == "verify" && args.size() == 2) {
         const auto r = verifyRecording(toWide(args[1]));
         print(r.ok ? "OK  " + describe(r.info) + "\n" : "FAILED  " + r.problem + "\n");
@@ -98,7 +87,7 @@ int run(std::vector<std::string> args) {
         for (const auto& e : findInterrupted(toWide(args[1]))) print("recovered  " + pathUtf8(recoverRecording(e)) + "\n");
         return 0;
     }
-    if (command != "record" && command != "screenshot" && command != "camera") {
+    if (command != "record" && command != "screenshot") {
         print(kUsage);
         return 2;
     }
@@ -138,10 +127,6 @@ int run(std::vector<std::string> args) {
         else if (a == "--no-cursor") c.captureCursor = false;
         else if (a == "--highlight") c.highlightCursor = true;
         else if (a == "--clicks") c.showClicks = true;
-        else if (a == "--webcam") c.webcam.enabled = true;
-        else if (a == "--webcam-only") c.target.kind = SourceKind::Webcam;
-        else if (a == "--clarity") c.webcam.clarity = std::stof(value());
-        else if (a == "--brightness") c.webcam.brightness = std::stof(value());
         else if (a == "--no-system") c.audio.system.enabled = false;
         else if (a == "--mic") c.audio.microphone.enabled = true;
         else if (a == "--denoise") c.audio.noiseReduction = true;
@@ -173,30 +158,6 @@ int run(std::vector<std::string> args) {
         WaitForSingleObject(done, 5000);
         pipeline.stop();
         if (!error.empty()) throw Error(error);
-        return 0;
-    }
-
-    if (command == "camera") {
-        const auto feed = std::make_shared<CameraFeed>();
-        std::string problem;
-        CapturePipeline::Events events;
-        events.failed = events.warning = [&](const std::string& m) {
-            problem = m;
-            SetEvent(g_interrupt);
-        };
-        events.sourceClosed = [&] { events.failed("The window was closed"); };
-        CapturePipeline pipeline(c, openCaptureSource(c, 0), nullptr, events);
-        pipeline.setCamera(feed);
-        pipeline.start(nullptr, nullptr, {});
-        uint64_t before = 0;
-        for (int t = 1; WaitForSingleObject(g_interrupt, 1000) != WAIT_OBJECT_0; ++t) {
-            const auto now = feed->published();
-            print(std::format("t={} pictures={} {}\n", t, now - std::exchange(before, now), feed->inUse() ? "in use" : "not in use"));
-            fflush(stdout);
-            if (seconds > 0 && t >= seconds) break;
-        }
-        pipeline.stop();
-        if (!problem.empty()) throw Error(problem);
         return 0;
     }
 

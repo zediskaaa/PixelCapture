@@ -20,7 +20,7 @@ Memory is the private memory of the process, which is stricter than the working 
 
 ## Automated tests
 
-42 unit tests pass in the release and debug builds. They cover the clock and pauses, audio gaps and drift, noise reduction, encoder options, color conversion, scaling, rotated displays, HDR mapping, pointer shapes, the webcam overlay, camera modes and colors, the webcam filter, scaling and colors of the virtual camera, lossless encoding, conversion between containers, recovery of a truncated file, file naming and file verification.
+35 unit tests pass in the release and debug builds. They cover the clock and pauses, audio gaps and drift, noise reduction, encoder options, color conversion, scaling, rotated displays, HDR mapping, pointer shapes, the recommended frame rate, sampling in step with the display, lossless encoding, conversion between containers, recovery of a truncated file, file naming and file verification.
 
 ## Capture accuracy
 
@@ -70,6 +70,17 @@ Full 1920 × 1080 recording of an animation that numbers its pictures. The displ
 | 240 FPS | 960 | 99.7 | 0 | 0.9 % | 68 % | 110 MB |
 
 CPU is the share of the whole processor. GPU is the busiest engine used by PixelCapture, at whatever clock speed Windows had chosen.
+
+### At the rate of the display (version 1.3.0)
+
+The Recommended preset now records at the rate of the display. Up to 1.2.3, such a recording depended on luck: if it happened to sample the screen just when Windows updated it, some pictures were repeated and the next ones missed. Version 1.3.0 measures how long each picture has been on the screen and keeps its samples in the middle between two updates.
+
+| 1080p at 100 FPS on the 100 Hz display, 4 s each | Distinct pictures per second |
+| --- | --- |
+| Before, 7 recordings | 84.6 to 100.0 |
+| 1.3.0, 8 recordings | 98.2 to 99.2 |
+
+The test animation itself showed about 95 to 96 new pictures per second when it started. In a simulation with clocks that drift apart, at most 1 step in 18 seconds was uneven, compared with up to 249 without the correction. One minute at 100 FPS (480 × 270) ran without dropped frames and at a steady 89 MB, including the test pattern. The recorded picture was on average 8 ms late against the display clock at 60 FPS.
 
 ## Endurance
 
@@ -123,47 +134,6 @@ Up to version 1.1.0, choosing a minimised window gave a black preview, and a tin
 
 `live_tests window` now uses an ordinary window with stripes one pixel wide. It opens a minimised window, resizes it, minimises it and opens it again, also in the middle of a recording. The preview had the exact size of the window each time, opening it did not take the focus, and all 400 stripes checked stayed sharp in the default and the lossless recording.
 
-## Webcam (version 1.2.0)
-
-Measured with a "HD 2MP WEBCAM" in a dim room. Only numbers were kept, no pictures.
-
-| | Up to 1.1.1 | 1.2.0 |
-|---|---|---|
-| Camera mode | 1280 × 720 | 1920 × 1080 |
-| Pixels turned fully black by the color conversion | about 32 % | practically none |
-| CPU for a 1080p60 recording of the webcam | 4.2 % (with the old conversion) | 0.6 % |
-
-The camera uses the full brightness range, 0 to 255. The conversion that comes with Windows treated it as 16 to 235, which turned dark areas black. In synthetic tests, the filter at its default setting reduced grain from 3.2 to 1.7 levels and made a soft edge steeper, from 12 to 19 levels per pixel.
-
-The first filter (1.2.0) also smeared faint detail that moved, such as skin and hair: of a moving pattern 4 levels strong, 1.4 were left. Version 1.2.1 measures the grain of the camera and averages only what the grain explains. The same pattern comes out at 6 levels.
-
-- A webcam-only recording through the program had the size of the camera and no dropped frames. The clarity slider worked during the recording.
-- Another program received the webcam at 1920 × 1080 through the virtual camera.
-- The camera delivered about 24 different pictures per second instead of the 30 it announced, presumably because of the low light.
-- Reconnecting an unplugged camera was not tested with a real cable.
-
-### Automatic exposure (version 1.2.2)
-
-After about 45 seconds without use, the test camera often came back with an automatic exposure that stayed too dark. Opening it through DirectShow or Media Foundation made no difference. Setting a manual exposure for a moment and returning to automatic corrected it, and it stayed correct until the camera had been idle again. PixelCapture now does this each time it opens a camera.
-
-| Same camera, idle before opening | 1.2.1 | 1.2.2 |
-|---|---|---|
-| Average brightness of the recorded picture (0 to 255) | 47 | 117 |
-| Edge steepness (higher is sharper) | 24 | 49 |
-
-- The two columns were recorded at different times in the same room, 1.2.1 losslessly and 1.2.2 in Ultra quality. In direct tests of the camera, within one opening, the brightness rose from 46 to 130 and the edges from 21 to 44.
-- The exposure was automatic again after the recording.
-- The camera disappeared from Windows for a moment in two of the tests. PixelCapture opens it again when that happens.
-
-## Virtual camera (version 1.1.0)
-
-- **Browser:** Microsoft Edge listed the camera and opened it at 1920 × 1080 with 30 and 60 FPS, 1280 × 720, 640 × 480 and 640 × 360. It received 30.0 to 30.1 and 60.3 pictures per second. Eight test colors arrived within 1 of 255.
-- **Other programs:** a 64-bit and a 32-bit DirectShow program received NV12, YUY2, I420 and RGB pictures at 30 and 60 FPS, with gaps of at most 18 ms at 60 FPS.
-- **While recording:** with the window hidden in the tray, a recording was started, paused, resumed and stopped while a program watched. The picture never stood still for more than 0.4 s, and the recording lost no frame.
-- **Load:** 0.3 % CPU and 75 MB of memory in PixelCapture while delivering 1080p at 60 FPS.
-- **Setup:** installing without administrator rights, updating while a program had the camera open, and uninstalling worked.
-- **Not tested:** Firefox, Discord, Zoom, Teams and other programs by name.
-
 ## Not tested
 
 These parts are implemented, but this computer could not show that they work:
@@ -172,5 +142,4 @@ These parts are implemented, but this computer could not show that they work:
 - Several monitors, mixed scaling, rotated monitors and HDR displays (rotation and HDR color math are covered by unit tests only)
 - Windows 11
 - Native 1440p and 4K capture
-- Webcams other than the one above
 - Recordings longer than ten minutes

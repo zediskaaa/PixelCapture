@@ -87,7 +87,6 @@ MainWindow::MainWindow(AppSettings& settings) : settings_(settings), controller_
     buildTray();
     connect(&controller_, &Controller::stateChanged, this, &MainWindow::onStateChanged);
     connect(&controller_, &Controller::message, this, &MainWindow::onMessage);
-    connect(&controller_, &Controller::cameraChanged, this, &MainWindow::onStateChanged);
     connect(&controller_, &Controller::countdownTick, this, [this](int n) {
         countdown_.showNumber(n, targetRect());
     });
@@ -151,7 +150,7 @@ MainWindow::MainWindow(AppSettings& settings) : settings_(settings), controller_
     controller_.probeEncoders(false);
     if (settings_.updatedDefaults) {
         settings_.save();
-        recorder_->showMessage(Banner::Info, tr("The video settings are now the recommended ones: original size, 60 FPS, very sharp. You can change them under Video."));
+        recorder_->showMessage(Banner::Info, tr("The video settings are now the recommended ones: original size, very sharp, and %1 FPS to match your display. You can change them under Video.").arg(settings_.recording.fps));
     }
     controller_.checkInterrupted();
 }
@@ -163,7 +162,6 @@ void MainWindow::buildTray() {
     trayRecord_ = trayMenu_->addAction(tr("Start recording"), &controller_, &Controller::toggleRecording);
     trayPause_ = trayMenu_->addAction(tr("Pause"), &controller_, &Controller::togglePause);
     trayShot_ = trayMenu_->addAction(tr("Take screenshot"), this, &MainWindow::takeScreenshot);
-    trayCamera_ = trayMenu_->addAction(tr("Start virtual camera"), this, [this] { controller_.setCameraOn(!controller_.cameraOn()); });
     trayMenu_->addSeparator();
     trayMenu_->addAction(tr("Open PixelCapture"), this, &MainWindow::bringToFront);
     trayMenu_->addAction(tr("Quit"), this, &MainWindow::quit);
@@ -208,7 +206,7 @@ bool MainWindow::eventFilter(QObject* object, QEvent* e) {
 }
 
 // Hidden windows are black in everybody's screenshots, so this only lasts as long as needed.
-bool MainWindow::hidesFromCapture() const { return settings_.excludeOwnWindows && (controller_.state() != State::Idle || controller_.cameraOn() || hideForScreenshot_); }
+bool MainWindow::hidesFromCapture() const { return settings_.excludeOwnWindows && (controller_.state() != State::Idle || hideForScreenshot_); }
 
 void MainWindow::applyCaptureExclusion() {
     const bool hide = hidesFromCapture();
@@ -250,10 +248,8 @@ void MainWindow::onStateChanged() {
     const auto s = controller_.state();
     const bool active = controller_.isActive();
     applyCaptureExclusion();
-    trayCamera_->setText(controller_.cameraOn() ? tr("Stop virtual camera") : tr("Start virtual camera"));
-    trayCamera_->setEnabled(s != State::Starting && s != State::Finishing);
     tray_.setIcon(trayIcon(s));
-    tray_.setToolTip(s == State::Recording ? tr("PixelCapture is recording") : s == State::Paused ? tr("PixelCapture is paused") : controller_.cameraOn() ? tr("PixelCapture: virtual camera is on") : QStringLiteral("PixelCapture"));
+    tray_.setToolTip(s == State::Recording ? tr("PixelCapture is recording") : s == State::Paused ? tr("PixelCapture is paused") : QStringLiteral("PixelCapture"));
     trayRecord_->setText(active ? tr("Stop recording") : s == State::Countdown ? tr("Cancel countdown") : tr("Start recording"));
     trayRecord_->setEnabled(s != State::Starting && s != State::Finishing);
     trayPause_->setEnabled(active);
@@ -348,7 +344,7 @@ void MainWindow::closeEvent(QCloseEvent* e) {
         return;
     }
     e->ignore();
-    if (settings_.closeToTray || controller_.state() != State::Idle || controller_.cameraOn()) {
+    if (settings_.closeToTray || controller_.state() != State::Idle) {
         hide();
         if (!trayHintShown_) {
             trayHintShown_ = true;

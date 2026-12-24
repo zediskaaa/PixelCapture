@@ -1,5 +1,4 @@
 #include "TestKit.h"
-#include "../src/camera/CameraPicture.h"
 
 #include "AudioEngine.h"
 #include "AudioTimeline.h"
@@ -9,14 +8,10 @@
 #include "EncoderPlan.h"
 #include "MediaTools.h"
 #include "Muxer.h"
+#include "SamplingPhase.h"
 #include "SessionClock.h"
 #include "SystemStats.h"
 #include "VideoEncoder.h"
-#include "Webcam.h"
-// Its Quality would hide the one of PixelCapture.
-#define Quality DirectShowQuality
-#include <strmif.h>
-#undef Quality
 
 #include <algorithm>
 #include <fstream>
@@ -560,248 +555,47 @@ TEST(cursor_shapes_are_drawn_correctly) {
     CHECK_NEAR(out.at(31, 31) & 0xFF, 0x60 + (255 - 0x60) * 128 / 255, 1);
 }
 
-TEST(webcam_overlay_is_drawn_at_its_place) {
-    Image bg{{640, 360}, std::vector<uint32_t>(640 * 360, 0xFF102030u)};
-    Image camera{{64, 36}, std::vector<uint32_t>(64 * 36, 0xFF3080F0u)};
-    const auto t = upload(bg), w = upload(camera);
-    Compositor c(gpu(), bg.size);
-    WebcamConfig config;
-    config.size = 0.25f;  // 160 x 90
-    config.x = 1;
-    config.y = 0;
-    c.drawSource(view(t.Get(), bg.size));
-    c.drawWebcam(w.Get(), camera.size, config);
-    const auto out = canvasOf(c);
-    CHECK((out.at(560, 45) & 0xFFFFFF) == 0x3080F0 && (out.at(481, 45) & 0xFFFFFF) == 0x3080F0 && (out.at(560, 88) & 0xFFFFFF) == 0x3080F0);
-    CHECK((out.at(478, 45) & 0xFFFFFF) == 0x102030 && (out.at(560, 91) & 0xFFFFFF) == 0x102030);
-    CHECK((out.at(639, 0) & 0xFFFFFF) == 0x102030);  // rounded corner
-}
-
-TEST(webcam_overlay_keeps_edges_sharp_when_it_shrinks) {
-    // A camera picture shown at a third of its size: one edge must not spread over several pixels.
-    Image camera{{1920, 1080}, std::vector<uint32_t>(1920 * 1080)};
-    for (int y = 0; y < 1080; ++y)
-        for (int x = 0; x < 1920; ++x) camera.px[size_t(y) * 1920 + x] = x < 960 ? 0xFF202020u : 0xFFE0E0E0u;
-    Image bg{{1920, 1080}, std::vector<uint32_t>(1920 * 1080, 0xFF000000u)};
-    const auto t = upload(bg), w = upload(camera);
-    Compositor c(gpu(), bg.size);
-    WebcamConfig config;
-    config.size = 0.31f;
-    config.x = config.y = 0;
-    c.drawSource(view(t.Get(), bg.size));
-    c.drawWebcam(w.Get(), camera.size, config);
-    const auto out = canvasOf(c);
-    int between = 0;
-    for (int x = 100; x < 500; ++x) between += (out.at(x, 100) & 0xFF) > 0x30 && (out.at(x, 100) & 0xFF) < 0xD0;
-    CHECK(between <= 2);
-    CHECK_NEAR(out.at(150, 100) & 0xFF, 0x20, 1);
-    CHECK_NEAR(out.at(450, 100) & 0xFF, 0xE0, 1);
-}
-
-TEST(webcam_mode_is_the_clearest_fluent_one) {
-    const std::vector<WebcamMode> modes{{{640, 480}, 30}, {{1920, 1080}, 30, true}, {{1920, 1080}, 5}, {{1280, 720}, 30}, {{1920, 1080}, 25}, {{1920, 1080}, 30}, {{3840, 2160}, 30}};
-    CHECK(bestWebcamMode(modes) == 5);
-    CHECK(bestWebcamMode({{{1280, 720}, 10}, {{640, 480}, 30}}) == 1);
-    CHECK(bestWebcamMode({}) == -1);
-}
-
-namespace {
-// A camera that only remembers its exposure.
-struct FakeExposure : IAMCameraControl {
-    long value = -7, flags = CameraControl_Flags_Auto;
-    int sets = 0;
-    STDMETHODIMP QueryInterface(REFIID, void** out) override { *out = nullptr; return E_NOINTERFACE; }
-    STDMETHODIMP_(ULONG) AddRef() override { return 2; }
-    STDMETHODIMP_(ULONG) Release() override { return 1; }
-    STDMETHODIMP GetRange(long, long* low, long* high, long* step, long* usual, long* caps) override {
-        *low = -11, *high = -2, *step = 1, *usual = -7, *caps = CameraControl_Flags_Auto | CameraControl_Flags_Manual;
-        return S_OK;
-    }
-    STDMETHODIMP Set(long, long v, long f) override { value = v, flags = f, ++sets; return S_OK; }
-    STDMETHODIMP Get(long, long* v, long* f) override { *v = value, *f = flags; return S_OK; }
-};
-}  // namespace
-
-TEST(webcam_automatic_exposure_is_restarted_once) {
-    FakeExposure camera;
-    ExposureWaker waker{ComPtr<IAMCameraControl>(&camera)};
-    CHECK(!waker.ready(1000));
-    CHECK(camera.flags == CameraControl_Flags_Manual);
-    CHECK(!waker.ready(1000 + ExposureWaker::kManualMs));
-    CHECK(camera.flags == CameraControl_Flags_Auto && camera.value == -7);
-    CHECK(waker.ready(1000 + ExposureWaker::kManualMs + ExposureWaker::kSettleMs));
-    CHECK(waker.ready(99999));
-    CHECK(camera.sets == 2);
-}
-
-TEST(webcam_exposure_is_restored_when_closed_early_and_left_alone_when_manual) {
-    FakeExposure camera;
-    {
-        ExposureWaker waker{ComPtr<IAMCameraControl>(&camera)};
-        CHECK(!waker.ready(0));
-    }
-    CHECK(camera.flags == CameraControl_Flags_Auto && camera.value == -7);
-    FakeExposure manual;
-    manual.flags = CameraControl_Flags_Manual;
-    ExposureWaker waker{ComPtr<IAMCameraControl>(&manual)};
-    CHECK(waker.ready(0));
-    CHECK(manual.sets == 0);
-    CHECK(ExposureWaker{nullptr}.ready(0));  // a camera without this control
-}
-
-TEST(webcam_colours_follow_the_range_of_the_camera) {
-    const Size size{64, 32};
-    const auto colour = [&](int y, int u, int v, bool full, bool bt709) {
-        std::vector<uint8_t> luma(64 * 32, uint8_t(y)), chroma(64 * 16);
-        for (size_t i = 0; i < chroma.size(); i += 2) {
-            chroma[i] = uint8_t(u);
-            chroma[i + 1] = uint8_t(v);
-        }
-        const auto a = upload(luma.data(), size, DXGI_FORMAT_R8_UNORM, 1), b = upload(chroma.data(), {32, 16}, DXGI_FORMAT_R8G8_UNORM, 2);
-        WebcamFilter filter(gpu());
-        Compositor c(gpu(), size);
-        c.drawSource(view(filter.convert(a.Get(), b.Get(), size, full, bt709), size));
-        return canvasOf(c).at(20, 10) & 0xFFFFFF;
-    };
-    CHECK(colour(5, 128, 128, true, false) == 0x050505);  // dark detail stays
-    CHECK(colour(255, 128, 128, true, false) == 0xFFFFFF);
-    CHECK(colour(16, 128, 128, false, false) == 0x000000);
-    CHECK(colour(235, 128, 128, false, false) == 0xFFFFFF);
-    const auto alike = [](uint32_t a, uint32_t b) {
-        for (int s = 0; s < 24; s += 8)
-            if (std::abs(int(a >> s & 255) - int(b >> s & 255)) > 2) return false;
-        return true;
-    };
-    CHECK(alike(colour(76, 85, 255, true, false), 0xFF0000));   // pure red as JPEG stores it
-    CHECK(alike(colour(63, 102, 240, false, true), 0xFF0000));  // and as HD video does
-}
-
-TEST(webcam_filter_keeps_faint_detail_in_motion) {
-    // Skin and hair: detail of only a few levels that moves by a pixel with every picture.
-    const Size size{320, 180};
-    uint32_t seed = 7;
-    const auto picture = [&](int shift) {
-        Image i{size, std::vector<uint32_t>(size_t(size.width) * size.height)};
-        for (int y = 0; y < size.height; ++y)
-            for (int x = 0; x < size.width; ++x) {
-                seed = seed * 1664525 + 1013904223;
-                const double skin = 140 + 4 * std::sin((x + shift) * 0.7) * std::sin(y * 0.5);
-                i.px[size_t(y) * size.width + x] = 0xFF000000u | uint32_t(int(skin + 0.5 + int(seed >> 16) % 3 - 1) * 0x010101);
-            }
-        return i;
-    };
-    const auto contrast = [&](const Image& i, int shift) {  // of the pattern itself, without the grain
-        double sum = 0, norm = 0;
-        for (int y = 40; y < 140; ++y)
-            for (int x = 40; x < 280; ++x) {
-                const double p = std::sin((x + shift) * 0.7) * std::sin(y * 0.5);
-                sum += p * (i.at(x, y) & 0xFF);
-                norm += p * p;
-            }
-        return sum / norm;
-    };
-    WebcamFilter filter(gpu());
-    GrainMeter meter;
-    Image out;
-    float grain = 0;
-    for (int n = 0; n < 12; ++n) {
-        const auto in = picture(n);
-        std::vector<uint8_t> luma(in.px.size());
-        for (size_t k = 0; k < luma.size(); ++k) luma[k] = uint8_t(in.px[k]);
-        grain = meter.add(luma.data(), size);
-        const auto t = upload(in);
-        Compositor c(gpu(), size);
-        c.drawSource(view(filter.apply(t.Get(), size, 0.5f, 0, 0.8f), size));
-        out = canvasOf(c);
-    }
-    printf("    faint moving detail %.1f of 4 levels\n", contrast(out, 11));
-    CHECK(contrast(out, 11) >= 4);
-}
-
-TEST(webcam_grain_is_measured_despite_movement) {
-    const Size size{640, 360};
-    std::vector<uint8_t> luma(size_t(size.width) * size.height);
-    GrainMeter meter;
-    uint32_t seed = 3;
-    float grain = 0;
-    for (int n = 0; n < 40; ++n) {
-        for (int y = 0; y < size.height; ++y)
-            for (int x = 0; x < size.width; ++x) {
-                int sum = 0;  // four dice of -2..2: standard deviation 2.83
-                for (int k = 0; k < 4; ++k) {
-                    seed = seed * 1664525 + 1013904223;
-                    sum += int(seed >> 16) % 5 - 2;
+TEST(sampling_stays_between_display_updates) {
+    // A display a little slower or faster than the recording, whose updates arrive up to 0.7 ms early
+    // or late, from every starting distance.
+    std::mt19937 random(5);
+    std::uniform_real_distribution<double> jitter(-0.7, 0.7);
+    for (const auto& [fps, refresh] : std::vector<std::pair<double, double>>{{100, 99.98}, {100, 100.03}, {60, 59.95}, {60, 119.98}}) {
+        int worst = 0, plain = 0;
+        const double update = 1000 / refresh, frame = 1000 / fps, share = std::round(refresh / fps);
+        for (int start = 0; start < 10; ++start) {
+            std::vector<double> updates;
+            for (int i = 0; i < int(20 * refresh); ++i) updates.push_back((i + start / 10.0) * update + jitter(random));
+            for (const bool locked : {false, true}) {
+                SamplingPhase phase(locked ? fps : 0, refresh);
+                int uneven = 0;
+                long long last = -1;
+                for (int i = 0; i < int(19 * fps); ++i) {
+                    const double t = 50 + i * frame + double(phase.offset()) / kTicksPerMs;
+                    const auto seen = std::upper_bound(updates.begin(), updates.end(), t) - updates.begin() - 1;
+                    if (last >= 0 && i > fps && seen - last != llround(share)) ++uneven;
+                    if (seen != last) phase.observe(Ticks((t - updates[size_t(seen)]) * kTicksPerMs));
+                    last = seen;
                 }
-                const int base = x < 300 ? 60 + ((x + n * 9) / 20 % 2) * 120 : 120;  // the left half moves
-                luma[size_t(y) * size.width + x] = uint8_t(base + sum);
+                (locked ? worst : plain) = std::max(locked ? worst : plain, uneven);
             }
-        grain = meter.add(luma.data(), size);
+        }
+        printf("    %.0f FPS on %.2f Hz: at most %d uneven steps in 18 s, %d without\n", fps, refresh, worst, plain);
+        CHECK(worst <= 2);
     }
-    printf("    measured %.2f, real 2.83\n", grain);
-    CHECK_NEAR(grain, 2.83, 0.3);
+    CHECK(SamplingPhase(60, 100).offset() == 0);
 }
 
-TEST(webcam_filter_removes_grain_and_sharpens) {
-    // A soft edge under random grain, twelve pictures of it, then the edge moves.
-    const Size size{320, 180};
-    uint32_t seed = 1;
-    const auto picture = [&](int edge, int grain) {
-        Image i{size, std::vector<uint32_t>(size_t(size.width) * size.height)};
-        for (int y = 0; y < size.height; ++y)
-            for (int x = 0; x < size.width; ++x) {
-                const double soft = std::clamp((x - edge) / 8.0 + 0.5, 0.0, 1.0);
-                seed = seed * 1664525 + 1013904223;
-                const int v = std::clamp(int(80 + 90 * soft) + (grain ? int(seed >> 16) % (2 * grain + 1) - grain : 0), 0, 255);
-                i.px[size_t(y) * size.width + x] = 0xFF000000u | uint32_t(v * 0x010101);
-            }
-        return i;
-    };
-    const auto read = [&](ID3D11ShaderResourceView* v) {
-        Compositor c(gpu(), size);
-        c.drawSource(view(v, size));
-        return canvasOf(c);
-    };
-    const auto grainOf = [](const Image& i) {
-        double sum = 0, squares = 0;
-        int n = 0;
-        for (int y = 20; y < 160; ++y)
-            for (int x = 20; x < 100; ++x, ++n) {
-                const double v = i.at(x, y) & 0xFF;
-                sum += v;
-                squares += v * v;
-            }
-        return std::sqrt(std::max(squares / n - sum / n * sum / n, 0.0));
-    };
-    const auto steepest = [](const Image& i, int from, int to) {
-        int best = 0;
-        for (int x = from; x < to; ++x) best = std::max(best, int(i.at(x + 1, 90) & 0xFF) - int(i.at(x, 90) & 0xFF));
-        return best;
-    };
-    WebcamFilter filter(gpu());
-    Image in, out;
-    for (int n = 0; n < 12; ++n) {
-        in = picture(160, 5);
-        const auto t = upload(in);
-        out = read(filter.apply(t.Get(), size, 0.5f, 0, 3.2f));
-    }
-    printf("    grain %.2f -> %.2f\n", grainOf(in), grainOf(out));
-    CHECK(grainOf(out) < grainOf(in) * 0.7);
-
-    // Without grain: the edge is steeper, flat areas and their brightness stay.
-    for (int n = 0; n < 2; ++n) {
-        in = picture(200, 0);
-        const auto t = upload(in);
-        out = read(filter.apply(t.Get(), size, 0.5f, 0, 1));
-    }
-    printf("    edge %d -> %d per pixel\n", steepest(in, 185, 215), steepest(out, 185, 215));
-    CHECK(steepest(out, 185, 215) > steepest(in, 185, 215));
-    CHECK_NEAR(out.at(40, 90) & 0xFF, 80, 1);
-    CHECK_NEAR(out.at(300, 90) & 0xFF, 170, 1);
-    CHECK_NEAR(out.at(170, 90) & 0xFF, 80, 1);  // nothing is left behind where the edge was
-
-    const auto t = upload(in);
-    CHECK((read(filter.apply(t.Get(), size, 0, 0.5f, 1)).at(40, 90) & 0xFF) > 95);
-    CHECK(filter.apply(t.Get(), size, 0, 0, 1) == t.Get());
+TEST(recommended_rate_follows_the_display) {
+    CHECK(smoothFps(60, {1920, 1080}) == 60);
+    CHECK(smoothFps(59.94, {1920, 1080}) == 60);
+    CHECK(smoothFps(100, {1920, 1080}) == 100);
+    CHECK(smoothFps(144, {2560, 1440}) == 144);
+    CHECK(smoothFps(240, {1920, 1080}) == 120);
+    CHECK(smoothFps(120, {3840, 2160}) == 60);
+    CHECK(smoothFps(144, {3840, 2160}) == 60);  // no even share within the limit
+    CHECK(smoothFps(50, {1920, 1080}) == 50);
+    CHECK(smoothFps(0, {1920, 1080}) == 60);
 }
 
 // ---------------------------------------------------------------- encoding and files
@@ -922,41 +716,6 @@ TEST(system_statistics_are_measured) {
     CHECK_NEAR(sample.cpuPercent, 100.0 / info.dwNumberOfProcessors, 60.0 / info.dwNumberOfProcessors);
     CHECK(sample.privateBytes > (1u << 20));
     CHECK(freeDiskSpace(tempDir() / L"not" / L"yet" / L"there") > 0);
-}
-
-// ---------------------------------------------------------------- virtual camera
-
-TEST(camera_scaling_keeps_brightness_and_edges) {
-    // Two halves of 40 and 200: every size has to keep the edge in the middle and the levels exact.
-    constexpr int w = 192, h = 108;
-    std::vector<uint8_t> in(size_t(w) * h * 2);
-    for (int y = 0; y < h; ++y)
-        for (int x = 0; x < w; ++x) in[size_t(y * w + x) * 2] = x < w / 2 ? 40 : 200, in[size_t(y * w + x) * 2 + 1] = uint8_t(255 - y);
-    for (const auto& [tw, th] : std::vector<std::pair<int, int>>{{192, 108}, {128, 72}, {96, 54}, {64, 36}, {300, 200}}) {
-        const int stride = tw * 2 + 6;
-        std::vector<uint8_t> out(size_t(stride) * th, 7);
-        camera::resample(in.data(), w, h, out.data(), tw, th, stride, 2);
-        for (int y = 0; y < th; ++y) {
-            const uint8_t* row = out.data() + size_t(y) * stride;
-            CHECK(row[0] == 40 && row[(tw / 2 - 2) * 2] == 40 && row[(tw / 2 + 2) * 2] == 200 && row[(tw - 1) * 2] == 200);
-            CHECK_NEAR(row[1], 255 - ((y + 0.5) * h / th - 0.5), 1);
-            CHECK(row[tw * 2] == 7);  // nothing written beyond the row
-        }
-    }
-}
-
-TEST(camera_matrix_conversion_matches_reference_colours) {
-    // Pure red, green, blue and white in limited range, BT.709 and BT.601.
-    const int from[][3] = {{63, 102, 240}, {173, 42, 26}, {32, 240, 118}, {235, 128, 128}};
-    const int to[][3] = {{81, 90, 240}, {145, 54, 34}, {41, 240, 110}, {235, 128, 128}};
-    for (int i = 0; i < 4; ++i) {
-        std::vector<uint8_t> luma(16, uint8_t(from[i][0])), chroma;
-        for (int k = 0; k < 4; ++k) chroma.push_back(uint8_t(from[i][1])), chroma.push_back(uint8_t(from[i][2]));
-        camera::convertToBt601(luma.data(), chroma.data(), 4, 4);
-        CHECK_NEAR(luma[5], to[i][0], 1);
-        CHECK_NEAR(chroma[2], to[i][1], 1);
-        CHECK_NEAR(chroma[3], to[i][2], 1);
-    }
 }
 
 int main(int argc, char** argv) {

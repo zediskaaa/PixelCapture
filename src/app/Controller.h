@@ -61,10 +61,6 @@ public:
     void stop();
     void togglePause();
     void takeScreenshot();
-    void setCameraOn(bool on);
-    bool cameraOn() const { return feed_ != nullptr; }
-    // Whether a browser or another program is showing the virtual camera.
-    bool cameraInUse() const { return feed_ && feed_->inUse(); }
     void toggleMute(pc::AudioKind kind);
     // 1 is the original volume. Applies at once, also to a running recording.
     void setGain(pc::AudioKind kind, float gain);
@@ -97,7 +93,6 @@ Q_SIGNALS:
     void countdownTick(int remaining);
     void levels(float system, float microphone);
     void gainChanged();
-    void cameraChanged();
     void encodersChanged();
     void previewChanged(bool running, const QString& problem);
     void conversionProgress(double fraction);
@@ -128,9 +123,6 @@ private:
 
     std::unique_ptr<pc::CapturePipeline> preview_;  // worker thread only
     std::atomic<int> previewGeneration_ = 0;
-    QString previewProblem_;
-    bool previewDraws_ = false;  // the idle pipeline draws into the preview widget
-    std::shared_ptr<pc::CameraFeed> feed_;
     QTimer previewDelay_;
 
     std::shared_ptr<pc::RecordingSession> session_;

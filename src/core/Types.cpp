@@ -5,6 +5,15 @@
 
 namespace pc {
 
+int smoothFps(double refreshHz, Size picture) {
+    if (refreshHz <= 1) return 60;
+    const double blocks = std::ceil(picture.width / 16.0) * std::ceil(picture.height / 16.0);
+    const double most = std::min(165.0, blocks > 0 ? 2073600 / blocks : 165.0);
+    for (int n = 1; refreshHz / n > 59; ++n)
+        if (refreshHz / n <= most) return int(std::lround(refreshHz / n));
+    return int(std::lround(std::min(refreshHz, 60.0)));
+}
+
 const char* displayName(VideoCodec v) {
     switch (v) {
         case VideoCodec::H264: return "H.264";

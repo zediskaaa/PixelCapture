@@ -1,10 +1,9 @@
 #pragma once
 
 #include "Compositor.h"
+#include "SamplingPhase.h"
 #include "SessionClock.h"
 #include "VideoEncoder.h"
-#include "VirtualCamera.h"
-#include "Webcam.h"
 
 #include <atomic>
 #include <condition_variable>
@@ -34,8 +33,6 @@ struct LiveOptions {
     bool captureCursor = true;
     bool highlightCursor = false;
     bool showClicks = false;
-    float webcamX = 0.98f, webcamY = 0.98f, webcamSize = 0.22f;
-    float webcamClarity = 0.5f, webcamBrightness = 0;
 };
 
 // Child window the pipeline presents the live picture to. Written by the UI thread.
@@ -87,8 +84,6 @@ public:
     void stop(Ticks finalMedia = 0);
 
     void setOptions(const LiveOptions& options);
-    // Starts or stops (null) sending pictures to the virtual camera. Works at any time.
-    void setCamera(std::shared_ptr<CameraFeed> feed);
     using ScreenshotDone = std::function<void(const std::filesystem::path&, const std::string& error)>;
     void requestScreenshot(std::filesystem::path file, ScreenshotDone done);
 
@@ -107,8 +102,6 @@ private:
     void enqueue(FramePtr frame);
     void drainReadback();
     void presentPreview(bool changed);
-    std::shared_ptr<CameraFeed> camera();
-    void feedCamera(bool changed);
     void takeScreenshot();
     void fail(const std::string& message);
 
@@ -118,8 +111,6 @@ private:
     Events events_;
     Size output_;
     std::unique_ptr<Compositor> compositor_;
-    std::unique_ptr<Webcam> webcam_;  // the overlay; a camera as the source belongs to the source
-    bool webcamErrorShown_ = false;
     std::optional<std::pair<Size, bool>> reportedView_;
 
     const SessionClock* clock_ = nullptr;
@@ -147,13 +138,6 @@ private:
     Ticks nextPreview_ = 0;
     Ticks previewRetry_ = 0;
     bool previewStale_ = true;
-
-    // Virtual camera
-    std::shared_ptr<CameraFeed> camera_;  // guarded by optionsMutex_
-    std::shared_ptr<CameraFeed> cameraShown_;
-    std::unique_ptr<Compositor> cameraCompositor_;
-    Ticks nextCamera_ = 0;
-    bool cameraStale_ = true;
 
     std::mutex screenshotMutex_;
     std::filesystem::path screenshotFile_;

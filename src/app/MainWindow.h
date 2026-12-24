@@ -51,7 +51,7 @@ private:
     SettingsPage* settingsPage_;
     QSystemTrayIcon tray_;
     QMenu* trayMenu_;
-    QAction *trayRecord_, *trayPause_, *trayShot_, *trayCamera_;
+    QAction *trayRecord_, *trayPause_, *trayShot_;
     FloatingToolbar toolbar_;
     RecordingNotice notice_;
     RegionFrame frame_;

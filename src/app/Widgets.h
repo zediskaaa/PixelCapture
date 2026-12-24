@@ -96,30 +96,18 @@ public:
     // Fresh surface for a new pipeline.
     void renewSurface();
     void setShowing(bool showing, const QString& placeholder = {});
-    // Size of the recorded picture, to translate mouse positions while placing the webcam.
-    void setPictureSize(QSize size) { picture_ = size; }
-    QSize pictureSize() const { return picture_; }
-    void setWebcamPlacement(bool enabled) { placing_ = enabled; }
-
-Q_SIGNALS:
-    // Position inside the picture, 0..1 in both directions.
-    void webcamDragged(QPointF position);
 
 protected:
     void paintEvent(QPaintEvent*) override;
     void resizeEvent(QResizeEvent*) override;
     void showEvent(QShowEvent*) override;
     void hideEvent(QHideEvent*) override;
-    void mousePressEvent(QMouseEvent*) override;
-    void mouseMoveEvent(QMouseEvent*) override;
 
 private:
     void updateGeometryOfSurface();
     std::shared_ptr<pc::PreviewTarget> target_ = std::make_shared<pc::PreviewTarget>();
     HWND surface_ = nullptr;
     bool showing_ = false;
-    bool placing_ = false;
-    QSize picture_;
     QString placeholder_;
 };
 

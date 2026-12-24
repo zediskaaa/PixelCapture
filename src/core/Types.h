@@ -24,7 +24,7 @@ struct Rect {
     bool empty() const { return width <= 0 || height <= 0; }
 };
 
-enum class SourceKind { Display, Window, Region, Webcam };
+enum class SourceKind { Display, Window, Region };
 enum class CaptureMethod { Auto, GraphicsCapture, DesktopDuplication };
 enum class VideoCodec { H264, Hevc, Av1, Ffv1 };
 enum class EncoderBackend { Auto, Nvenc, Amf, Qsv, Software };
@@ -39,16 +39,6 @@ struct CaptureTarget {
     std::wstring displayName;  // \\.\DISPLAY1; empty means the primary display
     HWND window = nullptr;
     Rect region;               // physical pixels, relative to the display's top-left corner
-};
-
-struct WebcamConfig {
-    bool enabled = false;
-    std::wstring deviceId;  // symbolic link; empty means the first camera
-    float x = 0.98f;        // 0..1 position of the overlay inside the free space of the frame
-    float y = 0.98f;
-    float size = 0.22f;     // overlay width as a fraction of the frame width
-    float clarity = 0.5f;   // 0..1, less grain and crisper edges
-    float brightness = 0;   // -1..1
 };
 
 struct AudioInputConfig {
@@ -81,13 +71,16 @@ struct RecordingConfig {
     bool captureCursor = true;
     bool highlightCursor = false;
     bool showClicks = false;
-    WebcamConfig webcam;
     AudioConfig audio;
     std::filesystem::path outputDir;
     std::wstring filePrefix = L"PixelCapture";
     Container container = Container::Mkv;
     bool previewWhileRecording = true;
 };
+
+// Highest frame rate that shows every picture of a display equally long and stays within H.264 level 5.2,
+// which common players, phones and graphics cards decode.
+int smoothFps(double refreshHz, Size picture);
 
 const char* displayName(VideoCodec v);
 const char* displayName(EncoderBackend v);

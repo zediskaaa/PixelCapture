@@ -78,6 +78,7 @@ public:
                 ensureTexture(frame.Get());
                 DeviceLock lock(*device_);
                 device_->context()->CopyResource(texture_.Get(), frame.Get());
+                arrivedAt_ = info.LastPresentTime.QuadPart ? qpcToTicks(info.LastPresentTime.QuadPart) : nowTicks();
                 result = Poll::NewFrame;
             }
         }

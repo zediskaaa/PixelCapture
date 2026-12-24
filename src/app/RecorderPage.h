@@ -29,8 +29,6 @@ private:
     QWidget* buildSourceBar();
     QWidget* buildTransport();
     QWidget* buildStats();
-    QWidget* buildCameraBar();
-    void updateCamera();
     QWidget* buildPanel();
     QWidget* buildVideoGroup();
     QWidget* buildAudioGroup();
@@ -41,8 +39,6 @@ private:
     void changed(bool preview); // control edited: save, refresh dependent texts
     void fillSources();
     void fillAudioDevices();
-    void fillWebcams();
-    void showWebcamRows();
     void showFps();
     void updateState();
     void updateSummary();
@@ -61,9 +57,6 @@ private:
 
     RecordButton* record_;
     QToolButton *pause_, *screenshot_, *mute_[2];
-    QLabel *cameraDot_, *cameraText_;
-    QPushButton* cameraButton_;
-    QTimer cameraTimer_;
     QLabel *clock_, *summary_, *keysHint_;
     QLabel* notRecorded_[2];
     Shortcuts keys_;
@@ -80,11 +73,9 @@ private:
     QWidget* customSize_;
     QSpinBox *customWidth_, *customHeight_, *customFps_;
     QWidget* customFpsRow_;
-    Switch *systemOn_, *micOn_, *noise_, *cursor_, *highlight_, *clicks_, *webcamOn_;
-    CalmComboBox *systemDevice_, *micDevice_, *webcam_, *webcamCorner_;
-    QSlider *webcamSize_, *webcamClarity_, *webcamBrightness_;
-    QWidget *systemRows_, *micRows_, *pointerRows_, *webcamSwitch_, *webcamRows_, *webcamLook_;
-    CollapsibleSection* overlaySection_;
+    Switch *systemOn_, *micOn_, *noise_, *cursor_, *highlight_, *clicks_;
+    CalmComboBox *systemDevice_, *micDevice_;
+    QWidget *systemRows_, *micRows_;
     CalmComboBox *codec_, *encoder_, *chroma_, *container_, *method_, *audioCodec_, *tracks_, *rate_, *bitrate_;
     QLabel *conflict_, *advice_;
     RegionSelector selector_;

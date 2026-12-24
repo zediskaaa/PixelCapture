@@ -228,16 +228,6 @@ void PreviewWidget::resizeEvent(QResizeEvent*) { updateGeometryOfSurface(); }
 void PreviewWidget::showEvent(QShowEvent*) { updateGeometryOfSurface(); }
 void PreviewWidget::hideEvent(QHideEvent*) { updateGeometryOfSurface(); }
 
-void PreviewWidget::mousePressEvent(QMouseEvent* e) { mouseMoveEvent(e); }
-
-void PreviewWidget::mouseMoveEvent(QMouseEvent* e) {
-    if (!placing_ || !(e->buttons() & Qt::LeftButton) || picture_.isEmpty()) return;
-    const QSizeF shown = QSizeF(picture_).scaled(QSizeF(size()), Qt::KeepAspectRatio);
-    const QPointF corner((width() - shown.width()) / 2, (height() - shown.height()) / 2);
-    const QPointF at = e->position() - corner;
-    Q_EMIT webcamDragged({std::clamp(at.x() / shown.width(), 0.0, 1.0), std::clamp(at.y() / shown.height(), 0.0, 1.0)});
-}
-
 // ---------------------------------------------------------------- helpers
 
 QToolButton* makeButton(Glyph glyph, const QString& tip, const char* style, int size, QWidget* parent) {

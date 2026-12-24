@@ -17,8 +17,6 @@ public:
     // Source and recording options. The engine configuration is the single source of truth.
     pc::RecordingConfig recording;
 
-    // Screens and the webcam have a frame rate each, because cameras deliver 30 pictures per second.
-    void setSourceKind(pc::SourceKind kind);
     bool updatedDefaults = false;  // load() replaced the video settings of an older version
     int countdownSeconds = 3;
     int limitMinutes = 0;
@@ -45,7 +43,6 @@ Q_SIGNALS:
     void changed();
 
 private:
-    int otherFps_ = 30;  // of the webcam while a screen is chosen, and the other way round
     bool saveScheduled_ = false;
 };
 
@@ -53,12 +50,12 @@ private:
 struct Preset {
     const char* name;
     const char* description;
-    int fps;
+    int fps;  // 0: as many pictures as the display shows
     pc::Quality quality;
     pc::ChromaMode chroma;
     pc::VideoCodec codec;
 };
-// Frame rate of a preset for the chosen source.
+// Frame rate of a preset for the chosen display.
 int presetFps(const pc::RecordingConfig& config, const Preset& preset);
 const std::vector<Preset>& presets();
 // Index of the preset the configuration matches, or -1.

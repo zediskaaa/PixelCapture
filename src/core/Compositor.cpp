@@ -20,7 +20,6 @@ extern "C" {
 #include "shaders/PS_ScaleV.h"
 #include "shaders/PS_UV420.h"
 #include "shaders/PS_U_V420.h"
-#include "shaders/PS_Webcam.h"
 #include "shaders/PS_Y.h"
 #include "shaders/PS_Yuv444.h"
 #include "shaders/VS_Fullscreen.h"
@@ -55,7 +54,6 @@ Compositor::Compositor(std::shared_ptr<GraphicsDevice> device, Size output) : de
     psCursorAlpha_ = pixelShader(d, g_PS_CursorAlpha);
     psCursorXor_ = pixelShader(d, g_PS_CursorXor);
     psCircle_ = pixelShader(d, g_PS_Circle);
-    psWebcam_ = pixelShader(d, g_PS_Webcam);
     psY_ = pixelShader(d, g_PS_Y);
     psUv420_ = pixelShader(d, g_PS_UV420);
     psUV420Planar_ = pixelShader(d, g_PS_U_V420);
@@ -256,36 +254,6 @@ void Compositor::drawCursor(const CursorState& cursor, const Rect& crop) {
     const D3D11_BOX box{UINT(left), UINT(top), 0, UINT(right), UINT(bottom), 1};
     device_->context()->CopySubresourceRegion(underCursor_.texture.Get(), 0, box.left, box.top, 0, canvas_.Get(), 0, &box);
     draw(psCursorXor_.Get(), {canvasRtv_.Get()}, full, {cursorSrv_.Get(), underCursor_.srv.Get()}, c, true, false);
-}
-
-void Compositor::drawWebcam(ID3D11ShaderResourceView* picture, Size size, const WebcamConfig& config) {
-    if (!picture || size.empty()) return;
-    DeviceLock lock(*device_);
-    const float w = std::round(output_.width * std::clamp(config.size, 0.05f, 1.0f));
-    const float h = std::min(std::round(w * size.height / size.width), float(output_.height));
-    const float x = std::round((output_.width - w) * std::clamp(config.x, 0.0f, 1.0f));
-    const float y = std::round((output_.height - h) * std::clamp(config.y, 0.0f, 1.0f));
-    // The same filter as for the recording itself. Plain texture sampling would soften the face.
-    const Size shown{std::max(int(w), 1), std::max(int(h), 1)};
-    if (!(shown == size)) {
-        const Size middle{shown.width, size.height};
-        if (!(webcamRows_.size == middle)) webcamRows_ = makeTarget(middle, DXGI_FORMAT_R16G16B16A16_FLOAT, true);
-        if (!(webcamScaled_.size == shown)) webcamScaled_ = makeTarget(shown, DXGI_FORMAT_B8G8R8A8_UNORM, true);
-        Constants s{};
-        s.crop[2] = s.info[2] = size.width;
-        s.crop[3] = s.info[3] = size.height;
-        s.params[1] = float(size.width) / float(shown.width);
-        draw(psScaleH_.Get(), {webcamRows_.rtv.Get()}, {0, 0, middle.width, middle.height}, {picture}, s);
-        s.params[1] = float(size.height) / float(shown.height);
-        draw(psScaleV_.Get(), {webcamScaled_.rtv.Get()}, {0, 0, shown.width, shown.height}, {webcamRows_.srv.Get()}, s);
-        picture = webcamScaled_.srv.Get();
-    }
-    auto c = quadConstants(x, y, w, h);
-    c.params[0] = w;
-    c.params[1] = h;
-    c.params[2] = std::min(w, h) * 0.06f;
-    c.color[2] = c.color[3] = 1;
-    draw(psWebcam_.Get(), {canvasRtv_.Get()}, {0, 0, output_.width, output_.height}, {picture}, c, true, true);
 }
 
 void Compositor::convertToNv12(ID3D11Texture2D* target, unsigned slice) {

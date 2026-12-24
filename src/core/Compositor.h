@@ -43,7 +43,6 @@ public:
     void drawCursorHighlight(float x, float y);
     void drawClick(const ClickMark& mark);
     void drawCursor(const CursorState& cursor, const Rect& crop);
-    void drawWebcam(ID3D11ShaderResourceView* picture, Size pictureSize, const WebcamConfig& config);
 
     // GPU conversion into an NV12 encoder texture.
     void convertToNv12(ID3D11Texture2D* target, unsigned slice);
@@ -60,7 +59,6 @@ public:
     // Tightly packed BGRA copy of the canvas.
     std::vector<uint8_t> snapshot();
     ID3D11Texture2D* canvas() const { return canvas_.Get(); }
-    ID3D11ShaderResourceView* canvasView() const { return canvasSrv_.Get(); }
 
 private:
     struct Constants {
@@ -95,7 +93,7 @@ private:
     Rect crop_;
 
     ComPtr<ID3D11VertexShader> vsFull_, vsQuad_;
-    ComPtr<ID3D11PixelShader> psCopy_, psScaleH_, psScaleV_, psCursorAlpha_, psCursorXor_, psCircle_, psWebcam_, psY_, psUv420_,
+    ComPtr<ID3D11PixelShader> psCopy_, psScaleH_, psScaleV_, psCursorAlpha_, psCursorXor_, psCircle_, psY_, psUv420_,
         psUV420Planar_, psYuv444_, psGbr_, psPreview_;
     ComPtr<ID3D11Buffer> constants_;
     ComPtr<ID3D11SamplerState> sampler_;
@@ -106,7 +104,6 @@ private:
     ComPtr<ID3D11RenderTargetView> canvasRtv_;
     ComPtr<ID3D11ShaderResourceView> canvasSrv_;
     Target scaled_;
-    Target webcamRows_, webcamScaled_;
     Target underCursor_;
 
     ComPtr<ID3D11Texture2D> cursorTexture_;
