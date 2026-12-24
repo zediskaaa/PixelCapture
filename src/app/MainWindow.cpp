@@ -91,16 +91,24 @@ MainWindow::MainWindow(AppSettings& settings) : settings_(settings), controller_
         countdown_.showNumber(n, targetRect());
         if (n > 0) excludeFromCapture(&countdown_, true);
     });
-    connect(&controller_, &Controller::recordingFinished, this, [this](const QString& path, const QString& summary, const QString& notice) {
+    connect(&controller_, &Controller::recordingFinished, this, [this](const QString& path, const pc::MediaInfo& info, const QString& summary, const QString& notice) {
         lastRecording_ = path;
-        history_.add(path);
+        history_.addFinished(path, info);
         const auto show = [this, path] {
             nav_[1]->click();
-            QTimer::singleShot(200, this, [this, path] { recordings_->select(path); });
+            recordings_->select(path);
         };
         auto text = tr("Saved %1  (%2)").arg(QFileInfo(path).fileName(), summary);
         if (!notice.isEmpty()) text += QLatin1Char('\n') + notice;
-        recorder_->showMessage(notice.isEmpty() ? Banner::Info : Banner::Warning, text, tr("Show"), show);
+        const auto level = notice.isEmpty() ? Banner::Info : Banner::Warning;
+        if (settings_.showWhenFinished && !quitting_) {
+            minimisedByUs_ = false;
+            show();
+            recordings_->showMessage(level, text);
+            bringToFront();
+            return;
+        }
+        recorder_->showMessage(level, text, tr("Show"), show);
         if (!isVisible()) tray_.showMessage(tr("Recording saved"), QFileInfo(path).fileName() + QLatin1Char('\n') + summary, QSystemTrayIcon::Information, 5000);
     });
     connect(&controller_, &Controller::screenshotSaved, this, [this](const QString& path) {
@@ -294,6 +302,10 @@ void MainWindow::bringToFront() {
     show();
     raise();
     activateWindow();
+    // Windows may refuse to activate a program in the background and only flash its taskbar button.
+    // Passing through "topmost" still puts the window above the others.
+    const auto window = reinterpret_cast<HWND>(winId());
+    for (const HWND place : {HWND_TOPMOST, HWND_NOTOPMOST}) SetWindowPos(window, place, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
 }
 
 void MainWindow::closeEvent(QCloseEvent* e) {

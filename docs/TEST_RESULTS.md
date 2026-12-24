@@ -109,6 +109,7 @@ Short recordings checked with FFprobe. Resolution, frame rate, codec and duratio
 - **Microphone:** a recording with noise reduction and separate tracks had three valid tracks.
 - **Silent sound sources (version 1.0.1):** sound on a second output was reported by name during the recording, a recording without any system sound said so when it was saved, and a recording with sound showed neither message.
 - **Volume and mute (version 1.0.2):** changed during a recording while a tone played. The level in the file was 50 % at 50 %, 200 % at 200 %, 0 when muted, and back to 100 % afterwards.
+- **Opening the finished recording (version 1.0.4):** after stopping, the window was back in front with the new recording selected in about 0.5 s (4 to 5 second recordings). It also opened from the tray, and stayed on the Recorder page with the option turned off.
 - **Interface:** start, pause, resume, stop, region selection, countdown, screenshot, rename, delete, verify, encoder test, tray and single instance were operated in the running application.
 
 ## Not tested

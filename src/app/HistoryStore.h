@@ -1,5 +1,7 @@
 #pragma once
 
+#include "MediaTools.h"
+
 #include <QDateTime>
 #include <QImage>
 #include <QObject>
@@ -31,6 +33,8 @@ public:
     // Reads the output folder and the list again.
     void refresh(const QString& folder);
     void add(const QString& path);
+    // Lists a recording that was just made at once; its thumbnail follows.
+    void addFinished(const QString& path, const pc::MediaInfo& info);
     bool rename(const QString& path, const QString& newBaseName, QString* error);
     bool moveToTrash(const QString& path, QString* error);
     // Frees the decoded thumbnails while the page is not visible.

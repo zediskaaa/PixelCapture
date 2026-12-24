@@ -95,6 +95,22 @@ void HistoryStore::refresh(const QString& folder) {
 
 void HistoryStore::add(const QString& path) { scan({cleanPath(path)}); }
 
+void HistoryStore::addFinished(const QString& path, const pc::MediaInfo& info) {
+    HistoryItem item;
+    item.path = cleanPath(path);
+    item.date = QFileInfo(item.path).lastModified();
+    item.size = {info.size.width, info.size.height};
+    item.fps = info.fps;
+    item.duration = info.duration;
+    item.bytes = qint64(info.fileBytes);
+    item.codec = QString::fromStdString(info.videoCodec).toUpper();
+    items_.removeIf([&](const HistoryItem& i) { return i.path.compare(item.path, Qt::CaseInsensitive) == 0; });
+    items_.push_front(item);
+    save();
+    Q_EMIT changed();
+    scan({item.path});
+}
+
 void HistoryStore::scan(const QStringList& paths) {
     for (const auto& p : paths)
         if (!queued_.contains(p)) queued_ << p;

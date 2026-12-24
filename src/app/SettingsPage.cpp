@@ -115,6 +115,7 @@ SettingsPage::SettingsPage(Controller& controller, QWidget* parent) : QWidget(pa
     });
     layout->addWidget(described(tr("Stop automatically after"), {}, limit));
     layout->addWidget(toggle(tr("Minimise while recording"), {}, settings_.minimizeOnRecord));
+    layout->addWidget(toggle(tr("Show the recording when it is finished"), tr("Brings PixelCapture to the front and opens Recordings."), settings_.showWhenFinished));
     layout->addWidget(toggle(tr("Show floating toolbar"), tr("The tray icon always shows that a recording is running."), settings_.showToolbar));
     layout->addWidget(toggle(tr("Hide PixelCapture from recordings"),
                              windowsBuild() >= 19041 ? tr("Also hides it from screenshots and screen sharing by other programs.") : tr("Needs Windows 10 version 2004 or newer."),

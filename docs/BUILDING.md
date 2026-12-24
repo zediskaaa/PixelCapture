@@ -15,7 +15,7 @@
 scripts\setup.ps1          # vcpkg, Qt and FFmpeg; 15 to 60 minutes the first time
 scripts\build.ps1          # build\release\bin\PixelCapture.exe
 scripts\build.ps1 -Test    # also runs the unit tests
-scripts\package.ps1        # dist\PixelCapture (portable) and dist\PixelCapture-1.0.3-setup.exe
+scripts\package.ps1        # dist\PixelCapture (portable) and dist\PixelCapture-1.0.4-setup.exe
 ```
 
 If PowerShell blocks the scripts, start them with `powershell -ExecutionPolicy Bypass -File scripts\build.ps1`.

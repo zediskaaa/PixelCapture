@@ -124,6 +124,7 @@ void AppSettings::load() {
     livePreview = flag("app/livePreview", true);
     r.previewWhileRecording = flag("app/previewWhileRecording", true);
     closeToTray = flag("app/closeToTray", true);
+    showWhenFinished = flag("app/showWhenFinished", true);
     toolbarPosition = s.value(QStringLiteral("app/toolbarPosition"), QPoint(-1, -1)).toPoint();
     const auto key = [&](const char* k, const char* d) { return QKeySequence(text(k, QLatin1String(d)), QKeySequence::PortableText); };
     hotkeyRecord = key("hotkeys/record", "Ctrl+Shift+F9");
@@ -180,6 +181,7 @@ void AppSettings::save() {
     put("app/livePreview", livePreview);
     put("app/previewWhileRecording", r.previewWhileRecording);
     put("app/closeToTray", closeToTray);
+    put("app/showWhenFinished", showWhenFinished);
     put("app/toolbarPosition", toolbarPosition);
     put("hotkeys/record", hotkeyRecord.toString(QKeySequence::PortableText));
     put("hotkeys/pause", hotkeyPause.toString(QKeySequence::PortableText));
