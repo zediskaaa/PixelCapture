@@ -22,6 +22,10 @@ struct AudioDevice {
 // Render devices for AudioKind::System (captured through loopback), capture devices otherwise.
 std::vector<AudioDevice> listAudioDevices(AudioKind kind);
 
+// Name of an output that is playing something right now although a different one is being recorded.
+// `recordedId` is empty for the Windows default. Returns an empty string when there is none.
+std::wstring otherPlayingOutput(const std::wstring& recordedId);
+
 class NoiseReducer;
 
 // Captures one WASAPI endpoint. With a clock the samples go to an AudioTimeline at the media time
@@ -39,6 +43,8 @@ public:
     bool muted() const { return muted_; }
     // Highest absolute sample since the previous call, after gain and mute.
     float takePeak() { return peak_.exchange(0.0f); }
+    // True once the device has delivered anything louder than its noise floor, before gain and mute.
+    bool heard() const { return heard_; }
     AudioTimeline& timeline() { return timeline_; }
     AudioKind kind() const { return kind_; }
     // False while the device is missing or failed.
@@ -63,6 +69,7 @@ private:
     std::atomic<float> gain_;
     std::atomic<bool> muted_;
     std::atomic<float> peak_ = 0;
+    std::atomic<bool> heard_ = false;
     std::atomic<bool> delivering_ = false;
     std::atomic<uint64_t> glitches_ = 0;
     HANDLE stop_ = nullptr;

@@ -26,6 +26,7 @@ struct RecordingResult {
     bool ok = false;
     std::filesystem::path file;
     std::string problem;      // set when !ok, or when the file had to stay in another container
+    std::string notice;       // worth knowing although nothing failed, such as a silent microphone
     MediaInfo info;
     RecordingStats totals;    // averages over the whole recording
 };

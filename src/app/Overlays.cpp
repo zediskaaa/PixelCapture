@@ -42,10 +42,10 @@ FloatingToolbar::FloatingToolbar(Controller& c) : QWidget(nullptr, kOverlayFlags
     clock_->setFixedWidth(62);
     layout->addWidget(clock_);
     pause_ = makeButton(Glyph::Pause, tr("Pause"), "flat", 15, this);
-    auto* stop = makeButton(Glyph::Stop, tr("Stop recording"), "flat", 15, this);
+    auto* stop = stop_ = makeButton(Glyph::Stop, tr("Stop recording"), "flat", 15, this);
     stop->setIcon(theme::icon(Glyph::Stop, theme::kRecord));
     mute_ = makeButton(Glyph::Microphone, tr("Mute microphone"), "flat", 15, this);
-    auto* shot = makeButton(Glyph::Camera, tr("Take screenshot"), "flat", 15, this);
+    auto* shot = shot_ = makeButton(Glyph::Camera, tr("Take screenshot"), "flat", 15, this);
     for (auto* b : {pause_, stop, mute_, shot}) {
         b->setFixedSize(30, 28);
         b->setFocusPolicy(Qt::NoFocus);
@@ -61,6 +61,12 @@ FloatingToolbar::FloatingToolbar(Controller& c) : QWidget(nullptr, kOverlayFlags
     adjustSize();
 }
 
+void FloatingToolbar::setShortcuts(const Shortcuts& s) {
+    keys_ = s;
+    stop_->setToolTip(Shortcuts::tip(tr("Stop recording"), s.record));
+    shot_->setToolTip(Shortcuts::tip(tr("Take screenshot"), s.screenshot));
+}
+
 void FloatingToolbar::refresh() {
     const bool active = controller_.isActive();
     active ? timer_.start() : timer_.stop();
@@ -68,11 +74,11 @@ void FloatingToolbar::refresh() {
     clock_->setText(formatDuration(controller_.seconds()));
     const bool paused = controller_.state() == Controller::State::Paused;
     pause_->setIcon(theme::icon(paused ? Glyph::Play : Glyph::Pause));
-    pause_->setToolTip(paused ? tr("Resume") : tr("Pause"));
+    pause_->setToolTip(Shortcuts::tip(paused ? tr("Resume") : tr("Pause"), keys_.pause));
     const bool muted = controller_.muted(pc::AudioKind::Microphone);
     mute_->setVisible(controller_.settings().recording.audio.microphone.enabled);
     mute_->setIcon(theme::icon(muted ? Glyph::MicrophoneOff : Glyph::Microphone, muted ? theme::kWarning : theme::kText));
-    mute_->setToolTip(muted ? tr("Unmute microphone") : tr("Mute microphone"));
+    mute_->setToolTip(Shortcuts::tip(muted ? tr("Unmute microphone") : tr("Mute microphone"), keys_.mute));
     update();
 }
 

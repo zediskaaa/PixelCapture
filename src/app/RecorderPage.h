@@ -14,6 +14,8 @@ public:
     explicit RecorderPage(Controller& controller, QWidget* parent = nullptr);
     void showMessage(Banner::Level level, const QString& text, const QString& action = {}, std::function<void()> onAction = {});
 
+    void setShortcuts(const Shortcuts& s);
+
 Q_SIGNALS:
     // The main window hides itself while the user picks a region.
     void selectingRegion(bool active);
@@ -54,7 +56,9 @@ private:
 
     RecordButton* record_;
     QToolButton *pause_, *screenshot_, *mute_[2];
-    QLabel *clock_, *summary_;
+    QLabel *clock_, *summary_, *keysHint_;
+    QLabel* notRecorded_[2];
+    Shortcuts keys_;
     LevelMeter* meter_[2];
     QProgressBar* progress_;
     QWidget* stats_;

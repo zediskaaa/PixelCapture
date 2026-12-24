@@ -236,7 +236,14 @@ QWidget* RecorderPage::buildTransport() {
     clock_ = makeLabel(QStringLiteral("00:00:00"), "clock", bar);
     summary_ = makeLabel({}, "muted", bar);
     summary_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-    text->addWidget(clock_);
+    keysHint_ = makeLabel({}, "muted", bar);
+    keysHint_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    keysHint_->setContentsMargins(0, 0, 0, 3);
+    auto* clockRow = new QHBoxLayout;
+    clockRow->setSpacing(12);
+    clockRow->addWidget(clock_);
+    clockRow->addWidget(keysHint_, 1, Qt::AlignBottom);
+    text->addLayout(clockRow);
     text->addWidget(summary_);
     layout->addSpacing(4);
     layout->addLayout(text, 1);
@@ -252,7 +259,14 @@ QWidget* RecorderPage::buildTransport() {
         meter_[i]->setAccessibleName(names[i]);
         meters->addWidget(mute_[i], i, 0);
         meters->addWidget(meter_[i], i, 1, Qt::AlignVCenter);
-        connect(mute_[i], &QToolButton::clicked, this, [this, i] { controller_.toggleMute(AudioKind(i)); });
+        notRecorded_[i] = makeLabel(tr("Not recorded"), "muted", bar);
+        notRecorded_[i]->setFixedWidth(130);
+        meters->addWidget(notRecorded_[i], i, 1, Qt::AlignVCenter);
+        connect(mute_[i], &QToolButton::clicked, this, [this, i] {
+            Switch* on = i ? micOn_ : systemOn_;
+            if (on->isChecked()) controller_.toggleMute(AudioKind(i));
+            else on->setChecked(true);
+        });
     }
     layout->addLayout(meters);
     connect(record_, &QAbstractButton::clicked, &controller_, &Controller::toggleRecording);
@@ -668,6 +682,11 @@ void RecorderPage::updateSummary() {
     summary_->setToolTip(summary_->text());
 }
 
+void RecorderPage::setShortcuts(const Shortcuts& s) {
+    keys_ = s;
+    updateState();
+}
+
 void RecorderPage::updateState() {
     using State = Controller::State;
     const auto s = controller_.state();
@@ -676,8 +695,11 @@ void RecorderPage::updateState() {
     record_->setEnabled(s != State::Starting && s != State::Finishing);
     pause_->setEnabled(active);
     pause_->setIcon(theme::icon(s == State::Paused ? Glyph::Play : Glyph::Pause));
-    pause_->setToolTip(s == State::Paused ? tr("Resume") : tr("Pause"));
-    pause_->setAccessibleName(pause_->toolTip());
+    pause_->setAccessibleName(s == State::Paused ? tr("Resume") : tr("Pause"));
+    pause_->setToolTip(Shortcuts::tip(pause_->accessibleName(), keys_.pause));
+    record_->setToolTip(Shortcuts::tip(active ? tr("Stop recording") : tr("Start recording"), keys_.record));
+    screenshot_->setToolTip(Shortcuts::tip(tr("Take screenshot"), keys_.screenshot));
+    keysHint_->setText(keys_.record.isEmpty() || !(idle || active) ? QString() : (active ? tr("%1 to stop") : tr("%1 to record")).arg(keys_.record));
     screenshot_->setEnabled(idle || active);
     // Encoder and source settings are fixed once a file has been started; volume is not.
     for (QWidget* x : std::initializer_list<QWidget*>{preset_, size_, customSize_, fps_, customFps_, quality_, systemOn_, systemDevice_, micOn_, micDevice_, noise_,
@@ -704,12 +726,15 @@ void RecorderPage::updateState() {
     const bool enabled[] = {config_.audio.system.enabled, config_.audio.microphone.enabled};
     const QString names[] = {tr("system audio"), tr("microphone")};
     for (int i = 0; i < 2; ++i) {
-        const bool muted = controller_.muted(AudioKind(i));
+        const bool muted = controller_.muted(AudioKind(i)) || !enabled[i];
         const Glyph on = i ? Glyph::Microphone : Glyph::Speaker, off = i ? Glyph::MicrophoneOff : Glyph::SpeakerOff;
-        mute_[i]->setIcon(theme::icon(muted ? off : on, muted ? theme::kWarning : theme::kText));
-        mute_[i]->setToolTip((muted ? tr("Unmute %1") : tr("Mute %1")).arg(names[i]));
+        mute_[i]->setIcon(theme::icon(muted ? off : on, !enabled[i] ? theme::kMuted : muted ? theme::kWarning : theme::kText));
+        const auto action = (!enabled[i] ? tr("Record %1") : muted ? tr("Unmute %1") : tr("Mute %1")).arg(names[i]);
+        mute_[i]->setToolTip(Shortcuts::tip(action, i && enabled[i] ? keys_.mute : QString()));
         mute_[i]->setAccessibleName(mute_[i]->toolTip());
-        mute_[i]->setEnabled(enabled[i]);
+        mute_[i]->setEnabled(enabled[i] || idle);  // what goes into the file is fixed once recording runs
+        meter_[i]->setVisible(enabled[i]);
+        notRecorded_[i]->setVisible(!enabled[i]);
         meter_[i]->setActive(enabled[i] && !muted);
     }
 }

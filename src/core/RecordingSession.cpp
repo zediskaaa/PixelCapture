@@ -127,7 +127,7 @@ void RecordingSession::monitorLoop() {
     Ticks lastTime = nowTicks(), lastWarning = 0;
     Ticks lastMedia = clock_.mediaTime(lastTime);
     int slowSeconds = 0;
-    bool lowSpaceShown = false, diskFullShown = false;
+    bool lowSpaceShown = false, diskFullShown = false, wrongOutputShown = false;
     while (WaitForSingleObject(stopMonitor_, 1000) != WAIT_OBJECT_0) {
         const Ticks now = nowTicks(), media = clock_.mediaTime(now);
         const double elapsed = double(now - lastTime) / kTicksPerSecond;
@@ -174,6 +174,13 @@ void RecordingSession::monitorLoop() {
             diskFullShown = true;
             onEvent_(Event::DiskFull, "The disk is almost full. The recording was stopped to keep the file intact.");
         }
+        // The usual reason for a recording without sound: it plays on another output.
+        if (const auto* s = audio(AudioKind::System); s && !wrongOutputShown && active > 0 && !s->muted() && !s->heard()) {
+            if (const auto name = otherPlayingOutput(config_.audio.system.deviceId); !name.empty()) {
+                wrongOutputShown = true;
+                warn(std::format("Sound is playing on \"{}\", but a different output is being recorded. Choose it under Audio > Output.", toUtf8(name)));
+            }
+        }
         lastCaptured = captured;
         lastEncoded = encoded;
         lastDropped = dropped;
@@ -191,6 +198,15 @@ RecordingResult RecordingSession::stop(const std::function<void(double)>& progre
     SetEvent(stopMonitor_);
     monitor_.join();
     pipeline_->stop(final);
+    if (final >= 3 * kTicksPerSecond) {
+        const auto silent = [this](AudioKind kind) {
+            const auto* s = audio(kind);
+            return s && !s->muted() && !s->heard();
+        };
+        if (silent(AudioKind::Microphone))
+            r.notice = "The microphone stayed silent. Check its mute switch and Windows Settings > Privacy > Microphone.";
+        if (silent(AudioKind::System)) r.notice += (r.notice.empty() ? "" : " ") + std::string("No system sound was playing during this recording.");
+    }
     audio_->stop(final);
     const bool written = muxer_->finish();
 

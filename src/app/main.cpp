@@ -47,8 +47,11 @@ int main(int argc, char** argv) {
     QApplication::setQuitOnLastWindowClosed(false);
 
     // One instance per user session: a second start brings the first one to the front.
-    const UINT showMessageId = RegisterWindowMessageW(kInstanceName);
-    const HANDLE instance = CreateMutexW(nullptr, FALSE, kInstanceName);
+    // Tests bring their own data folder and may run next to it.
+    std::wstring name = kInstanceName;
+    if (qEnvironmentVariableIsSet("PIXELCAPTURE_DATA_DIR")) name += L"-test";
+    const UINT showMessageId = RegisterWindowMessageW(name.c_str());
+    const HANDLE instance = CreateMutexW(nullptr, FALSE, name.c_str());
     if (GetLastError() == ERROR_ALREADY_EXISTS) {
         AllowSetForegroundWindow(ASFW_ANY);
         PostMessageW(HWND_BROADCAST, showMessageId, 0, 0);

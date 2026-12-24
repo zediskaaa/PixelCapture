@@ -91,14 +91,16 @@ MainWindow::MainWindow(AppSettings& settings) : settings_(settings), controller_
         countdown_.showNumber(n, targetRect());
         if (n > 0) excludeFromCapture(&countdown_, true);
     });
-    connect(&controller_, &Controller::recordingFinished, this, [this](const QString& path, const QString& summary) {
+    connect(&controller_, &Controller::recordingFinished, this, [this](const QString& path, const QString& summary, const QString& notice) {
         lastRecording_ = path;
         history_.add(path);
         const auto show = [this, path] {
             nav_[1]->click();
             QTimer::singleShot(200, this, [this, path] { recordings_->select(path); });
         };
-        recorder_->showMessage(Banner::Info, tr("Saved %1  (%2)").arg(QFileInfo(path).fileName(), summary), tr("Show"), show);
+        auto text = tr("Saved %1  (%2)").arg(QFileInfo(path).fileName(), summary);
+        if (!notice.isEmpty()) text += QLatin1Char('\n') + notice;
+        recorder_->showMessage(notice.isEmpty() ? Banner::Info : Banner::Warning, text, tr("Show"), show);
         if (!isVisible()) tray_.showMessage(tr("Recording saved"), QFileInfo(path).fileName() + QLatin1Char('\n') + summary, QSystemTrayIcon::Information, 5000);
     });
     connect(&controller_, &Controller::screenshotSaved, this, [this](const QString& path) {
@@ -164,13 +166,21 @@ void MainWindow::buildTray() {
 void MainWindow::registerHotkeys() {
     QStringList conflicts;
     const auto add = [&](int id, const QKeySequence& keys, std::function<void()> action) {
-        if (!hotkeys_.set(id, keys, std::move(action))) conflicts << keys.toString(QKeySequence::NativeText);
+        const auto text = keys.toString(QKeySequence::NativeText);
+        if (hotkeys_.set(id, keys, std::move(action))) return text;
+        conflicts << text;
+        return QString();
     };
-    add(1, settings_.hotkeyRecord, [this] { controller_.toggleRecording(); });
-    add(2, settings_.hotkeyPause, [this] { controller_.togglePause(); });
-    add(3, settings_.hotkeyScreenshot, [this] { controller_.takeScreenshot(); });
-    add(4, settings_.hotkeyMute, [this] { controller_.toggleMute(AudioKind::Microphone); });
+    Shortcuts s;
+    s.record = add(1, settings_.hotkeyRecord, [this] { controller_.toggleRecording(); });
+    s.pause = add(2, settings_.hotkeyPause, [this] { controller_.togglePause(); });
+    s.screenshot = add(3, settings_.hotkeyScreenshot, [this] { controller_.takeScreenshot(); });
+    s.mute = add(4, settings_.hotkeyMute, [this] { controller_.toggleMute(AudioKind::Microphone); });
     settingsPage_->setHotkeyConflicts(conflicts);
+    recorder_->setShortcuts(s);
+    toolbar_.setShortcuts(s);
+    keys_ = s;
+    onStateChanged();  // the tray menu shows the keys
 }
 
 void MainWindow::applyCaptureExclusion() {
@@ -202,6 +212,8 @@ void MainWindow::onStateChanged() {
     trayRecord_->setEnabled(s != State::Starting && s != State::Finishing);
     trayPause_->setEnabled(active);
     trayPause_->setText(s == State::Paused ? tr("Resume") : tr("Pause"));
+    const std::pair<QAction*, QString> actions[] = {{trayRecord_, keys_.record}, {trayPause_, keys_.pause}, {trayShot_, keys_.screenshot}};
+    for (const auto& [action, keys] : actions) action->setText(action->text().section(QLatin1Char('\t'), 0, 0) + (keys.isEmpty() ? QString() : QLatin1Char('\t') + keys));
     setWindowTitle(s == State::Recording ? tr("Recording - PixelCapture") : s == State::Paused ? tr("Paused - PixelCapture") : QStringLiteral("PixelCapture"));
 
     // Get out of the picture before the first frame, not after it.

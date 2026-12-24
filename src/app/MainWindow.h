@@ -40,6 +40,7 @@ private:
     Controller controller_;
     HistoryStore history_;
     Hotkeys hotkeys_;
+    Shortcuts keys_;
     QStackedWidget* pages_;
     QToolButton* nav_[3];
     RecorderPage* recorder_;

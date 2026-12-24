@@ -17,7 +17,7 @@ A native screen recorder for Windows 10 and 11 that puts sharp text and even fra
 
 ## Install
 
-Run `PixelCapture-1.0.0-setup.exe`. It does not need administrator rights and brings everything it needs. The installer is not code-signed, so Windows SmartScreen may show a warning.
+Run `PixelCapture-1.0.1-setup.exe`. It does not need administrator rights and brings everything it needs. The installer is not code-signed, so Windows SmartScreen may show a warning.
 
 Requirements: Windows 10 version 1903 or newer, 64-bit, and a graphics card with Direct3D 11.
 
@@ -30,7 +30,13 @@ Requirements: Windows 10 version 1903 or newer, 64-bit, and a graphics card with
 | Take screenshot | Ctrl+Shift+F11 |
 | Mute or unmute microphone | Ctrl+Shift+F12 |
 
-You can change them in Settings.
+They work while other programs are in front. You can change them in Settings.
+
+## Sound
+
+System sound is recorded from the start. The microphone is off until you turn it on: click the microphone icon next to the level bars, or use the switch under Audio. The bars move when a source is heard, so you can check both before you record.
+
+If a recording is silent, PixelCapture says why, for example because sound was playing on a different output than the one being recorded.
 
 ## Choosing a quality
 

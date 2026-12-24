@@ -10,12 +10,19 @@
 // Keeps a window out of every screen capture, including ours. Windows 10 2004 or newer.
 void excludeFromCapture(QWidget* window, bool exclude);
 
+// The global shortcuts that Windows accepted, as text. Empty ones are not in use.
+struct Shortcuts {
+    QString record, pause, screenshot, mute;
+    static QString tip(const QString& text, const QString& keys) { return keys.isEmpty() ? text : text + QStringLiteral(" (") + keys + QLatin1Char(')'); }
+};
+
 // Small always-on-top bar shown while recording.
 class FloatingToolbar : public QWidget {
     Q_OBJECT
 public:
     explicit FloatingToolbar(Controller& controller);
     void showAtSavedPosition();
+    void setShortcuts(const Shortcuts& s);
 
 protected:
     void paintEvent(QPaintEvent*) override;
@@ -27,7 +34,8 @@ private:
     void refresh();
     Controller& controller_;
     QLabel* clock_;
-    QToolButton *pause_, *mute_;
+    QToolButton *pause_, *mute_, *stop_, *shot_;
+    Shortcuts keys_;
     QTimer timer_;
     QPoint grab_;
 };

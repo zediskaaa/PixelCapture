@@ -205,6 +205,7 @@ int run(std::vector<std::string> args) {
     const auto r = session.stop();
     const auto& t = r.totals;
     print(std::format("result  {}  {}\n", r.ok ? "OK" : "FAILED", r.problem));
+    if (!r.notice.empty()) print("notice  " + r.notice + "\n");
     print(std::format("file  {}\nmedia  {}\n", pathUtf8(r.file), describe(r.info)));
     print(std::format("totals  seconds={:.3f} captured={:.2f}fps encoded={} dropped={} repeated={} bitrate={:.2f}Mbps cpu={:.1f}% gpu={:.1f}% peakram={:.0f}MB\n", t.seconds,
                       t.capturedFps, t.encodedFrames, t.droppedFrames, t.repeatedFrames, t.bitrateMbps, t.system.cpuPercent, t.system.gpuPercent, double(t.system.privateBytes) / 1048576));

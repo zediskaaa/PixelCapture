@@ -335,7 +335,7 @@ void Controller::stop() {
                 QString summary = tr("%1 · %2×%3 · %4 FPS · %5").arg(formatDuration(t.seconds)).arg(r.info.size.width).arg(r.info.size.height)
                                       .arg(r.info.fps, 0, 'f', r.info.fps == std::floor(r.info.fps) ? 0 : 2).arg(formatBytes(double(r.info.fileBytes)));
                 if (t.droppedFrames) summary += tr(" · %1 dropped frames").arg(t.droppedFrames);
-                Q_EMIT recordingFinished(path, summary);
+                Q_EMIT recordingFinished(path, summary, q(r.notice));
             }
             setState(State::Idle);
             if (afterFinish_) std::exchange(afterFinish_, nullptr)();

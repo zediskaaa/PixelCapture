@@ -2,6 +2,7 @@
 
 #include <mmdeviceapi.h>
 #include <audioclient.h>
+#include <endpointvolume.h>
 #include <propsys.h>
 #include <functiondiscoverykeys_devpkey.h>
 
@@ -52,6 +53,26 @@ struct SwrDeleter {
 const char* kindName(AudioKind kind) { return kind == AudioKind::System ? "System audio" : "Microphone"; }
 
 }  // namespace
+
+std::wstring otherPlayingOutput(const std::wstring& recordedId) {
+    try {
+        ComScope com;
+        const auto enumerator = deviceEnumerator();
+        const auto recorded = recordedId.empty() ? defaultDeviceId(AudioKind::System) : recordedId;
+        for (const auto& d : listAudioDevices(AudioKind::System)) {
+            if (d.id == recorded) continue;
+            ComPtr<IMMDevice> device;
+            ComPtr<IAudioMeterInformation> meter;
+            float peak = 0;
+            if (SUCCEEDED(enumerator->GetDevice(d.id.c_str(), &device)) &&
+                SUCCEEDED(device->Activate(__uuidof(IAudioMeterInformation), CLSCTX_ALL, nullptr, &meter)) &&
+                SUCCEEDED(meter->GetPeakValue(&peak)) && peak > 0.003f)
+                return d.name;
+        }
+    } catch (const std::exception&) {
+    }
+    return {};
+}
 
 std::vector<AudioDevice> listAudioDevices(AudioKind kind) {
     std::vector<AudioDevice> list;
@@ -307,16 +328,18 @@ void AudioSource::process(const float* data, int frames, int64_t index) {
     }
     const float target = muted_ ? 0.0f : gain_.load();
     const float step = (target - currentGain_) / float(frames);
-    float peak = 0;
+    float peak = 0, raw = 0;
     for (int i = 0; i < frames; ++i) {
         currentGain_ += step;
         for (int c = 0; c < 2; ++c) {
             float& s = work_[size_t(i) * 2 + c];
+            raw = std::max(raw, std::abs(s));
             s *= currentGain_;
             peak = std::max(peak, std::abs(s));
         }
     }
     currentGain_ = target;
+    if (raw > 0.0005f) heard_ = true;  // -66 dB
     float seen = peak_;
     while (peak > seen && !peak_.compare_exchange_weak(seen, peak)) {
     }

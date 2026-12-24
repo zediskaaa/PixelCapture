@@ -93,7 +93,7 @@ Q_SIGNALS:
     void conversionProgress(double fraction);
     // level: 0 info, 1 warning, 2 error
     void message(int level, const QString& text);
-    void recordingFinished(const QString& path, const QString& summary);
+    void recordingFinished(const QString& path, const QString& summary, const QString& notice);
     void screenshotSaved(const QString& path);
     void interruptedFound(const std::vector<pc::JournalEntry>& entries);
     void fileCreated(const QString& path);
