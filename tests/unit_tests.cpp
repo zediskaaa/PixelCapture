@@ -411,6 +411,20 @@ TEST(scaling_keeps_colours_and_letterboxes) {
     for (int ch = 0; ch < 3; ++ch) CHECK_NEAR((out.at(320, 180) >> (ch * 8)) & 0xFF, (0x3C78B4u >> (ch * 8)) & 0xFF, 1);
 }
 
+TEST(doubling_the_size_keeps_edges_sharp) {
+    Image noise{{321, 181}, std::vector<uint32_t>(321 * 181)};
+    uint32_t v = 1;
+    for (auto& p : noise.px) p = 0xFF000000u | ((v = v * 1664525u + 1013904223u) >> 8);
+    const auto t = upload(noise);
+    Compositor c(gpu(), {642, 362});
+    c.drawSource(view(t.Get(), noise.size));
+    const auto out = canvasOf(c);
+    int wrong = 0;
+    for (int y = 0; y < 362; ++y)
+        for (int x = 0; x < 642; ++x) wrong += (out.at(x, y) & 0xFFFFFF) != (noise.px[size_t(y / 2) * 321 + x / 2] & 0xFFFFFF);
+    CHECK(wrong == 0);
+}
+
 TEST(downscaling_averages_instead_of_aliasing) {
     Image stripes{{512, 512}, std::vector<uint32_t>(512 * 512)};
     for (int y = 0; y < 512; ++y)

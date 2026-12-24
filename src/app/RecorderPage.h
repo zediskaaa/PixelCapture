@@ -77,6 +77,6 @@ private:
     QSlider* webcamSize_;
     QWidget *systemRows_, *micRows_, *webcamRows_;
     CalmComboBox *codec_, *encoder_, *chroma_, *container_, *method_, *audioCodec_, *tracks_, *rate_, *bitrate_;
-    QLabel* conflict_;
+    QLabel *conflict_, *advice_;
     RegionSelector selector_;
 };

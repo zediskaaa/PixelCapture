@@ -17,6 +17,7 @@ public:
     // Source and recording options. The engine configuration is the single source of truth.
     pc::RecordingConfig recording;
 
+    bool updatedDefaults = false;  // load() replaced the video settings of an older version
     int countdownSeconds = 3;
     int limitMinutes = 0;
     bool minimizeOnRecord = true;
@@ -55,4 +56,5 @@ struct Preset {
 };
 const std::vector<Preset>& presets();
 // Index of the preset the configuration matches, or -1.
+void applyPreset(pc::RecordingConfig& config, const Preset& preset);
 int matchingPreset(const pc::RecordingConfig& c);

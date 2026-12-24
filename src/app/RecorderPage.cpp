@@ -395,14 +395,9 @@ QWidget* RecorderPage::buildVideoGroup() {
     connect(preset_, &QComboBox::activated, this, [this] {
         const int i = preset_->currentData().toInt();
         if (i < 0) return;
-        const auto& p = presets()[size_t(i)];
-        config_.fps = p.fps;
-        config_.quality = p.quality;
-        config_.chroma = p.chroma;
-        config_.codec = p.codec;
-        config_.backend = EncoderBackend::Auto;
+        applyPreset(config_, presets()[size_t(i)]);
         loadSettings();
-        changed(false);
+        changed(true);
     });
     connect(size_, &QComboBox::activated, this, [this] {
         const auto s = size_->currentData().toSize();
@@ -433,8 +428,11 @@ QWidget* RecorderPage::buildVideoGroup() {
         config_.quality = Quality(quality_->currentData().toInt());
         changed(false);
     });
+    advice_ = makeLabel({}, "muted");
+    advice_->setWordWrap(true);
+    advice_->setStyleSheet(QStringLiteral("color: #E8B04A;"));
     return column({makeRow(tr("Preset"), preset_), presetHint_, makeRow(tr("Resolution"), size_), customSize_, makeRow(tr("Frame rate"), fps_), customFpsRow_,
-                   makeRow(tr("Quality"), quality_)});
+                   makeRow(tr("Quality"), quality_), advice_});
 }
 
 QWidget* RecorderPage::buildAudioGroup() {
@@ -658,14 +656,25 @@ void RecorderPage::updateSummary() {
         const auto r = captureCrop(config_, {d->rect.width, d->rect.height});
         source = {r.width, r.height};
     }
+    QStringList advice;
+    if (!source.empty()) {
+        const auto size = resolveOutputSize(source, config_);
+        if (size.width > source.width + 1) advice << tr("This resolution is larger than the source. It adds no detail and needs more performance. Native is the best choice.");
+        else if (size.width < source.width - 1) advice << tr("This resolution is smaller than the source, so small text loses detail. Native is the sharpest choice.");
+    }
+    if (const auto d = findDisplay(config_.target.displayName); d && d->refreshHz > 1 && config_.fps > d->refreshHz + 1)
+        advice << tr("The display shows %1 pictures per second. A higher frame rate only repeats them.").arg(std::lround(d->refreshHz));
+    advice_->setText(advice.join(QLatin1Char('\n')));
+    advice_->setVisible(!advice.isEmpty());
     if (!problems.isEmpty()) {
         summary_->setText(problems.first());
         summary_->setToolTip(problems.join(QLatin1Char('\n')));
         return;
     }
     const auto out = source.empty() ? Size{} : resolveOutputSize(source, config_);
-    summary_->setText(tr("%1 × %2  ·  %3 FPS  ·  %4").arg(out.width).arg(out.height).arg(config_.fps).arg(encoder));
-    summary_->setToolTip(summary_->text());
+    const auto text = tr("%1 × %2  ·  %3 FPS  ·  %4").arg(out.width).arg(out.height).arg(config_.fps);
+    summary_->setText(text.arg(encoder.section(QStringLiteral(" ·"), 0, 0)));
+    summary_->setToolTip(text.arg(encoder));
 }
 
 void RecorderPage::setShortcuts(const Shortcuts& s) {

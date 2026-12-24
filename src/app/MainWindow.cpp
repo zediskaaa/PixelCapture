@@ -139,6 +139,10 @@ MainWindow::MainWindow(AppSettings& settings) : settings_(settings), controller_
     registerHotkeys();
     applyCaptureExclusion();
     controller_.probeEncoders(false);
+    if (settings_.updatedDefaults) {
+        settings_.save();
+        recorder_->showMessage(Banner::Info, tr("The video settings are now the recommended ones: original size, 60 FPS, very sharp. You can change them under Video."));
+    }
     controller_.checkInterrupted();
 }
 

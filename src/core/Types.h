@@ -74,7 +74,7 @@ struct RecordingConfig {
     bool exactOutputSize = false;  // letterbox into outputSize instead of fitting the aspect ratio
     VideoCodec codec = VideoCodec::H264;
     EncoderBackend backend = EncoderBackend::Auto;
-    Quality quality = Quality::High;
+    Quality quality = Quality::Ultra;
     ChromaMode chroma = ChromaMode::Yuv420;
     bool captureCursor = true;
     bool highlightCursor = false;

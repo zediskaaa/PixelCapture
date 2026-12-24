@@ -20,7 +20,7 @@ Memory is the private memory of the process, which is stricter than the working 
 
 ## Automated tests
 
-32 unit tests pass in the release and debug builds. They cover the clock and pauses, audio gaps and drift, encoder options, color conversion, scaling, rotated displays, HDR mapping, pointer shapes, the webcam overlay, lossless encoding, conversion between containers, recovery of a truncated file, file naming and file verification.
+33 unit tests pass in the release and debug builds. They cover the clock and pauses, audio gaps and drift, encoder options, color conversion, scaling, rotated displays, HDR mapping, pointer shapes, the webcam overlay, lossless encoding, conversion between containers, recovery of a truncated file, file naming and file verification.
 
 ## Capture accuracy
 
@@ -100,7 +100,7 @@ Short recordings checked with FFprobe. Resolution, frame rate, codec and duratio
 | 1920 × 1080, 60 FPS, H.264 CPU | MKV | 0; 4 % CPU, 519 MB memory |
 | 1920 × 1080, 60 FPS, H.264 lossless RGB | MKV | 0, 6 repeated; 5 % CPU, 531 MB memory |
 
-1440p and 4K were scaled up from the 1080p display. The 4K result shows that this graphics unit is near its limit there.
+1440p and 4K were scaled up from the 1080p display. Since version 1.0.3, enlarging to exactly two or three times the size repeats pixels instead of smoothing them, which a unit test checks pixel by pixel. The 4K result shows that this graphics unit is near its limit there.
 
 ## Reliability
 

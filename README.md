@@ -17,7 +17,7 @@ A native screen recorder for Windows 10 and 11 that puts sharp text and even fra
 
 ## Install
 
-Run `PixelCapture-1.0.2-setup.exe`. It does not need administrator rights and brings everything it needs. The installer is not code-signed, so Windows SmartScreen may show a warning.
+Run `PixelCapture-1.0.3-setup.exe`. It does not need administrator rights and brings everything it needs. The installer is not code-signed, so Windows SmartScreen may show a warning.
 
 Requirements: Windows 10 version 1903 or newer, 64-bit, and a graphics card with Direct3D 11.
 
@@ -45,10 +45,12 @@ If a recording is silent, PixelCapture says why, for example because sound was p
 | Quality | H.264 on the graphics card | Use it for |
 | --- | --- | --- |
 | Standard | CQP 24 | Long recordings, small files |
-| High (default) | CQP 19 | Everyday use |
-| Ultra | CQP 15 | Fine detail, later editing |
+| High | CQP 19 | Everyday use, smaller files |
+| Ultra (default) | CQP 15 | Sharp text and fine detail |
 | Visually lossless | CQP 11 | Near-original pictures |
 | True lossless | RGB, CPU only | Exact pixels, very large files |
+
+The **Recommended** preset is the default: original size, 60 FPS, Ultra quality, H.264 in an MP4 file, which plays on practically every device. Keep the resolution at **Native** for sharp text. A larger size adds no detail, and a smaller one removes some. In a video player, a video looks sharpest at 100 % size or full screen.
 
 For small colored text, choose the **Code and text** preset. It keeps full color detail (4:4:4), which most players support but many browsers and phones do not.
 

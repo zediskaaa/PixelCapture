@@ -181,6 +181,10 @@ void Compositor::drawSource(const SourceView& s) {
         draw(psCopy_.Get(), {canvasRtv_.Get()}, content_, {s.texture}, c);
         return;
     }
+    // Twice or three times the size: no filter can add detail, it would only soften the text.
+    const bool whole = content_.width % s.crop.width == 0 && content_.height % s.crop.height == 0 &&
+                       content_.width / s.crop.width == content_.height / s.crop.height;
+    c.color[0] = whole ? 1.0f : 0.0f;
     const Size middle{content_.width, s.crop.height};
     if (!(scaled_.size == middle)) scaled_ = makeTarget(middle, DXGI_FORMAT_R16G16B16A16_FLOAT, true);
     c.params[0] = 0;

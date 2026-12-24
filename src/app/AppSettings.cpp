@@ -17,11 +17,12 @@ template <class E> E readEnum(const QSettings& s, const char* key, E fallback, i
     const int v = s.value(QLatin1String(key), int(fallback)).toInt();
     return v >= 0 && v < count ? E(v) : fallback;
 }
+constexpr int kSettingsVersion = 2;
 }  // namespace
 
 const std::vector<Preset>& presets() {
     static const std::vector<Preset> list = {
-        {"Everyday", "60 FPS, high quality, plays everywhere", 60, Quality::High, ChromaMode::Yuv420, VideoCodec::H264},
+        {"Recommended", "Sharp at the original size, 60 FPS, plays everywhere", 60, Quality::Ultra, ChromaMode::Yuv420, VideoCodec::H264},
         {"High performance", "120 FPS on the graphics card's encoder", 120, Quality::High, ChromaMode::Yuv420, VideoCodec::H264},
         {"Code and text", "Full colour detail for small text, encoded on the CPU", 30, Quality::VisuallyLossless, ChromaMode::Yuv444, VideoCodec::H264},
         {"Lossless archive", "Every pixel exactly as on screen, large files", 60, Quality::TrueLossless, ChromaMode::Rgb, VideoCodec::H264},
@@ -29,7 +30,21 @@ const std::vector<Preset>& presets() {
     return list;
 }
 
+void applyPreset(RecordingConfig& c, const Preset& p) {
+    c.fps = p.fps;
+    c.quality = p.quality;
+    c.chroma = p.chroma;
+    c.codec = p.codec;
+    c.backend = EncoderBackend::Auto;
+    c.method = CaptureMethod::Auto;
+    c.outputSize = {};  // any other size resamples the picture and softens text
+    c.exactOutputSize = false;
+    c.audio.codec = AudioCodec::Aac;
+    c.container = p.quality == Quality::TrueLossless ? Container::Mkv : Container::Mp4;
+}
+
 int matchingPreset(const RecordingConfig& c) {
+    if (!c.outputSize.empty()) return -1;
     const auto& list = presets();
     for (size_t i = 0; i < list.size(); ++i) {
         const auto& p = list[i];
@@ -70,7 +85,7 @@ void AppSettings::load() {
     r.exactOutputSize = flag("video/exactSize", false);
     r.codec = readEnum(s, "video/codec", VideoCodec::H264, 4);
     r.backend = readEnum(s, "video/encoder", EncoderBackend::Auto, 5);
-    r.quality = readEnum(s, "video/quality", Quality::High, 5);
+    r.quality = readEnum(s, "video/quality", Quality::Ultra, 5);
     r.chroma = readEnum(s, "video/chroma", ChromaMode::Yuv420, 3);
     r.container = readEnum(s, "video/container", Container::Mp4, 3);
     r.captureCursor = flag("overlay/cursor", true);
@@ -95,6 +110,12 @@ void AppSettings::load() {
     r.outputDir = text("files/folder", defaultOutputDir()).toStdWString();
     r.filePrefix = text("files/prefix", QStringLiteral("PixelCapture")).toStdWString();
 
+    // Version 1.0.3 changed the defaults. Older files get them once, and the window says so.
+    if (s.contains(QStringLiteral("video/fps")) && number("app/settingsVersion", 1, 1, 1000) < kSettingsVersion && matchingPreset(r) != 0) {
+        applyPreset(r, presets().front());
+        updatedDefaults = true;
+    }
+
     countdownSeconds = number("app/countdown", 3, 0, 10);
     limitMinutes = number("app/limitMinutes", 0, 0, 24 * 60);
     minimizeOnRecord = flag("app/minimizeOnRecord", true);
@@ -116,6 +137,7 @@ void AppSettings::save() {
     QSettings s(dataDir() + QStringLiteral("/settings.ini"), QSettings::IniFormat);
     const auto put = [&](const char* k, const QVariant& v) { s.setValue(QLatin1String(k), v); };
     const auto& r = recording;
+    put("app/settingsVersion", kSettingsVersion);
     put("source/kind", int(r.target.kind));
     put("source/display", w(r.target.displayName));
     put("source/region", QRect(r.target.region.x, r.target.region.y, r.target.region.width, r.target.region.height));

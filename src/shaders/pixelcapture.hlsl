@@ -64,8 +64,10 @@ float Cubic(float x) {
 }
 
 // gParams: x = destination offset, y = source pixels per destination pixel
+// gColor.x > 0: whole-number enlargement. Repeating pixels keeps text edges perfectly sharp.
 float4 PS_ScaleH(VSOut i) : SV_Target {
     float ratio = gParams.y;
+    if (gColor.x > 0.5) return Fetch(int2(int(floor((i.pos.x - gParams.x) * ratio)), int(i.pos.y)));
     float width = max(ratio, 1);
     float center = (i.pos.x - gParams.x) * ratio - 0.5;
     int first = int(floor(center - 2 * width)) + 1;
@@ -88,6 +90,7 @@ float4 PS_ScaleV(VSOut i) : SV_Target {
     int first = int(floor(center - 2 * width)) + 1;
     int last = int(floor(center + 2 * width));
     int column = int(i.pos.x - gParams.z);
+    if (gColor.x > 0.5) return float4(gTex.Load(int3(column, int(floor((i.pos.y - gParams.x) * ratio)), 0)).rgb, 1);
     float4 sum = 0;
     float total = 0;
     [loop] for (int y = first; y <= last; ++y) {
