@@ -89,7 +89,6 @@ MainWindow::MainWindow(AppSettings& settings) : settings_(settings), controller_
     connect(&controller_, &Controller::message, this, &MainWindow::onMessage);
     connect(&controller_, &Controller::countdownTick, this, [this](int n) {
         countdown_.showNumber(n, targetRect());
-        if (n > 0) excludeFromCapture(&countdown_, true);
     });
     connect(&controller_, &Controller::recordingFinished, this, [this](const QString& path, const pc::MediaInfo& info, const QString& summary, const QString& notice) {
         lastRecording_ = path;
@@ -146,6 +145,7 @@ MainWindow::MainWindow(AppSettings& settings) : settings_(settings), controller_
     DwmSetWindowAttribute(reinterpret_cast<HWND>(winId()), DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof dark);
     registerHotkeys();
     applyCaptureExclusion();
+    qApp->installEventFilter(this);
     controller_.probeEncoders(false);
     if (settings_.updatedDefaults) {
         settings_.save();
@@ -193,6 +193,15 @@ void MainWindow::registerHotkeys() {
     toolbar_.setShortcuts(s);
     keys_ = s;
     onStateChanged();  // the tray menu shows the keys
+}
+
+// Tooltips, menus and dialogs are windows of their own and would be recorded as well.
+bool MainWindow::eventFilter(QObject* object, QEvent* e) {
+    if (e->type() == QEvent::Show && object->isWidgetType()) {
+        auto* w = static_cast<QWidget*>(object);
+        if (w->isWindow()) excludeFromCapture(w, settings_.excludeOwnWindows);
+    }
+    return QMainWindow::eventFilter(object, e);
 }
 
 void MainWindow::applyCaptureExclusion() {

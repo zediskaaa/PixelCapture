@@ -15,9 +15,12 @@
 
 using theme::Glyph;
 
-void excludeFromCapture(QWidget* window, bool exclude) {
+bool excludeFromCapture(QWidget* window, bool exclude) {
     // Older versions reject the flag; blacking the window out instead would be worse than showing it.
-    SetWindowDisplayAffinity(reinterpret_cast<HWND>(window->winId()), exclude && pc::windowsBuild() >= 19041 ? WDA_EXCLUDEFROMCAPTURE : WDA_NONE);
+    const auto handle = reinterpret_cast<HWND>(window->winId());
+    const DWORD wanted = exclude && pc::windowsBuild() >= 19041 ? WDA_EXCLUDEFROMCAPTURE : WDA_NONE;
+    DWORD actual = WDA_NONE;
+    return SetWindowDisplayAffinity(handle, wanted) && GetWindowDisplayAffinity(handle, &actual) && (actual != WDA_NONE) == exclude;
 }
 
 namespace {
@@ -32,12 +35,37 @@ constexpr Qt::WindowFlags kOverlayFlags = Qt::Tool | Qt::FramelessWindowHint | Q
 
 }  // namespace
 
+// ---------------------------------------------------------------- solid overlay
+
+constexpr int kCorner = 9;
+
+SolidOverlay::SolidOverlay() : QWidget(nullptr, kOverlayFlags) {
+    setAttribute(Qt::WA_OpaquePaintEvent);
+    setAttribute(Qt::WA_ShowWithoutActivating);
+}
+
+bool SolidOverlay::event(QEvent* e) {
+    const bool handled = QWidget::event(e);
+    if (e->type() == QEvent::Resize || e->type() == QEvent::DevicePixelRatioChange) {
+        QPainterPath shape;
+        shape.addRoundedRect(rect(), kCorner, kCorner);
+        setMask(QRegion(shape.toFillPolygon().toPolygon()));
+    }
+    return handled;
+}
+
+void SolidOverlay::paintPanel(QPainter& p, const QColor& fill, const QColor& border) const {
+    p.setRenderHint(QPainter::Antialiasing);
+    p.fillRect(rect(), border);  // what is left of the corners outside the outline
+    p.setPen(QPen(border, 1));
+    p.setBrush(fill);
+    p.drawRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), kCorner, kCorner);
+}
+
 // ---------------------------------------------------------------- toolbar
 
-FloatingToolbar::FloatingToolbar(Controller& c) : QWidget(nullptr, kOverlayFlags), controller_(c) {
+FloatingToolbar::FloatingToolbar(Controller& c) : controller_(c) {
     setWindowTitle(tr("PixelCapture toolbar"));
-    setAttribute(Qt::WA_TranslucentBackground);
-    setAttribute(Qt::WA_ShowWithoutActivating);
     auto* outer = new QVBoxLayout(this);
     outer->setContentsMargins(0, 0, 0, 0);
     outer->setSpacing(0);
@@ -142,7 +170,13 @@ void FloatingToolbar::refresh() {
 void FloatingToolbar::showAtSavedPosition() {
     audioButton_->setChecked(false);
     movedUp_ = 0;
-    excludeFromCapture(this, controller_.settings().excludeOwnWindows);  // before the first picture
+    // Before the first picture. A toolbar that Windows will not hide stays away altogether;
+    // recordings of a single window never contain it.
+    const bool hide = controller_.settings().excludeOwnWindows;
+    if (!excludeFromCapture(this, hide) && hide && controller_.settings().recording.target.kind != pc::SourceKind::Window) {
+        pc::logWarn("The toolbar is not shown because Windows cannot keep it out of the recording");
+        return;
+    }
     show();
     refresh();
     adjustSize();
@@ -159,10 +193,7 @@ void FloatingToolbar::showAtSavedPosition() {
 
 void FloatingToolbar::paintEvent(QPaintEvent*) {
     QPainter p(this);
-    p.setRenderHint(QPainter::Antialiasing);
-    p.setPen(QPen(QColor(0x45, 0x40, 0x55), 1));
-    p.setBrush(QColor(0x1D, 0x1B, 0x24, 0xF5));
-    p.drawRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), 9, 9);
+    paintPanel(p, QColor(0x1D, 0x1B, 0x24), QColor(0x45, 0x40, 0x55));
     p.setPen(Qt::NoPen);
     p.setBrush(controller_.state() == Controller::State::Paused ? theme::kWarning : theme::kRecord);
     p.drawEllipse(QPointF(19, 19), 5, 5);
@@ -179,10 +210,8 @@ void FloatingToolbar::mouseReleaseEvent(QMouseEvent*) {
 
 // ---------------------------------------------------------------- notice
 
-RecordingNotice::RecordingNotice() : QWidget(nullptr, kOverlayFlags) {
+RecordingNotice::RecordingNotice() {
     setWindowTitle(tr("PixelCapture notice"));
-    setAttribute(Qt::WA_TranslucentBackground);
-    setAttribute(Qt::WA_ShowWithoutActivating);
     auto* layout = new QHBoxLayout(this);
     layout->setContentsMargins(42, 12, 16, 12);
     text_ = new QLabel(this);
@@ -198,7 +227,7 @@ void RecordingNotice::present(const QString& text) {
     text_->setText(text);
     text_->setFixedHeight(text_->heightForWidth(text_->width()));
     adjustSize();
-    excludeFromCapture(this, true);
+    if (!excludeFromCapture(this, true)) return;
     const QRect area = QGuiApplication::primaryScreen()->availableGeometry();
     move(area.right() - width() - 16, area.bottom() - height() - 16);
     show();
@@ -207,10 +236,7 @@ void RecordingNotice::present(const QString& text) {
 
 void RecordingNotice::paintEvent(QPaintEvent*) {
     QPainter p(this);
-    p.setRenderHint(QPainter::Antialiasing);
-    p.setPen(QPen(QColor(0x5C, 0x4A, 0x22), 1));
-    p.setBrush(QColor(0x2A, 0x24, 0x18, 0xF8));
-    p.drawRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), 9, 9);
+    paintPanel(p, QColor(0x2A, 0x24, 0x18), QColor(0x5C, 0x4A, 0x22));
     theme::drawGlyph(p, QRect(12, 12, 20, 20), Glyph::Warning, theme::kWarning, 16);
 }
 

@@ -10,9 +10,6 @@
 #include <cmath>
 
 extern "C" {
-#include <libavfilter/avfilter.h>
-#include <libavfilter/buffersink.h>
-#include <libavfilter/buffersrc.h>
 #include <libavutil/channel_layout.h>
 #include <libavutil/frame.h>
 #include <libswresample/swresample.h>
@@ -101,71 +98,6 @@ std::vector<AudioDevice> listAudioDevices(AudioKind kind) {
         logWarn("Audio device enumeration failed: {}", e.what());
     }
     return list;
-}
-
-// ---------------------------------------------------------------- noise reduction
-
-struct NoiseReducer::Impl {
-    AVFilterGraph* graph = nullptr;
-    AVFilterContext* source = nullptr;
-    AVFilterContext* sink = nullptr;
-    AVFrame* frame = av_frame_alloc();
-    int rate;
-    int64_t pts = 0;
-    ~Impl() {
-        avfilter_graph_free(&graph);
-        av_frame_free(&frame);
-    }
-};
-
-NoiseReducer::NoiseReducer(int sampleRate) : impl_(std::make_unique<Impl>()) {
-    impl_->rate = sampleRate;
-    impl_->graph = avfilter_graph_alloc();
-    impl_->graph->nb_threads = 1;
-    const auto args = std::format("time_base=1/{0}:sample_rate={0}:sample_fmt=flt:channel_layout=stereo", sampleRate);
-    checkAv(avfilter_graph_create_filter(&impl_->source, avfilter_get_by_name("abuffer"), "in", args.c_str(), nullptr, impl_->graph), "Audio filter input");
-    checkAv(avfilter_graph_create_filter(&impl_->sink, avfilter_get_by_name("abuffersink"), "out", nullptr, nullptr, impl_->graph), "Audio filter output");
-    AVFilterInOut* inputs = avfilter_inout_alloc();
-    AVFilterInOut* outputs = avfilter_inout_alloc();
-    outputs->name = av_strdup("in");
-    outputs->filter_ctx = impl_->source;
-    outputs->pad_idx = 0;
-    outputs->next = nullptr;
-    inputs->name = av_strdup("out");
-    inputs->filter_ctx = impl_->sink;
-    inputs->pad_idx = 0;
-    inputs->next = nullptr;
-    // Rumble filter, then spectral subtraction. The fixed -40 dB floor removes far more hiss than
-    // the tracking mode of the filter, which takes steady noise for signal.
-    const int err = avfilter_graph_parse_ptr(
-        impl_->graph, "highpass=f=70,afftdn=nr=18:nf=-40,aformat=sample_fmts=flt:channel_layouts=stereo", &inputs, &outputs, nullptr);
-    avfilter_inout_free(&inputs);
-    avfilter_inout_free(&outputs);
-    checkAv(err, "Noise reduction filter");
-    checkAv(avfilter_graph_config(impl_->graph, nullptr), "Noise reduction filter");
-    // afftdn overlaps three windows, so its output trails the input by two hops of rate / 80.
-    delay_ = 2 * (sampleRate / 80);
-}
-
-NoiseReducer::~NoiseReducer() = default;
-
-void NoiseReducer::process(const float* data, int frames, std::vector<float>& out) {
-    AVFrame* f = impl_->frame;
-    f->format = AV_SAMPLE_FMT_FLT;
-    f->sample_rate = impl_->rate;
-    f->nb_samples = frames;
-    f->pts = impl_->pts;
-    av_channel_layout_default(&f->ch_layout, 2);
-    impl_->pts += frames;
-    checkAv(av_frame_get_buffer(f, 0), "Audio buffer");
-    std::copy_n(data, size_t(frames) * 2, reinterpret_cast<float*>(f->data[0]));
-    checkAv(av_buffersrc_add_frame(impl_->source, f), "Noise reduction");
-    av_frame_unref(f);
-    while (av_buffersink_get_frame(impl_->sink, f) >= 0) {
-        const auto* samples = reinterpret_cast<const float*>(f->data[0]);
-        out.insert(out.end(), samples, samples + size_t(f->nb_samples) * 2);
-        av_frame_unref(f);
-    }
 }
 
 // ---------------------------------------------------------------- capture

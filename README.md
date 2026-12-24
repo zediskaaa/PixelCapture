@@ -17,7 +17,7 @@ A native screen recorder for Windows 10 and 11 that puts sharp text and even fra
 
 ## Install
 
-Run `PixelCapture-1.0.4-setup.exe`. It does not need administrator rights and brings everything it needs. The installer is not code-signed, so Windows SmartScreen may show a warning.
+Run `PixelCapture-1.0.5-setup.exe`. It does not need administrator rights and brings everything it needs. The installer is not code-signed, so Windows SmartScreen may show a warning.
 
 Requirements: Windows 10 version 1903 or newer, 64-bit, and a graphics card with Direct3D 11.
 
@@ -37,6 +37,8 @@ They work while other programs are in front. You can change them in Settings.
 System sound is recorded from the start. The microphone is off until you turn it on: click the microphone icon next to the level bars, or use the switch under Audio. The bars move when a source is heard, so you can check both before you record.
 
 Each source has its own volume slider next to its icon, from 0 to 200 %. Click the icon to mute it. Both work before and during a recording. On the floating toolbar, the sliders button opens the same controls.
+
+Noise reduction (under Audio, Microphone) measures the steady background noise of your microphone, such as hiss, hum or a fan, and removes it. It uses no AI, so other voices, music and keyboard clicks stay audible.
 
 If a recording is silent, PixelCapture says why, for example because sound was playing on a different output than the one being recorded.
 

@@ -20,7 +20,7 @@ Memory is the private memory of the process, which is stricter than the working 
 
 ## Automated tests
 
-33 unit tests pass in the release and debug builds. They cover the clock and pauses, audio gaps and drift, encoder options, color conversion, scaling, rotated displays, HDR mapping, pointer shapes, the webcam overlay, lossless encoding, conversion between containers, recovery of a truncated file, file naming and file verification.
+34 unit tests pass in the release and debug builds. They cover the clock and pauses, audio gaps and drift, noise reduction, encoder options, color conversion, scaling, rotated displays, HDR mapping, pointer shapes, the webcam overlay, lossless encoding, conversion between containers, recovery of a truncated file, file naming and file verification.
 
 ## Capture accuracy
 
@@ -110,6 +110,8 @@ Short recordings checked with FFprobe. Resolution, frame rate, codec and duratio
 - **Silent sound sources (version 1.0.1):** sound on a second output was reported by name during the recording, a recording without any system sound said so when it was saved, and a recording with sound showed neither message.
 - **Volume and mute (version 1.0.2):** changed during a recording while a tone played. The level in the file was 50 % at 50 %, 200 % at 200 %, 0 when muted, and back to 100 % afterwards.
 - **Opening the finished recording (version 1.0.4):** after stopping, the window was back in front with the new recording selected in about 0.5 s (4 to 5 second recordings). It also opened from the tray, and stayed on the Recorder page with the option turned off.
+- **Noise reduction (version 1.0.5):** the same microphone was recorded three times at the same moment with and without it. Steady room noise fell from about -37 dB to -63 dB and the filter took effect within half a second. The start-up phase was shortened afterwards; the final filter gave the same levels on two of these recordings. With synthetic speech added to that noise, pauses became about 21 dB quieter and the speech level changed by 0.4 dB. The filter used up to version 1.0.4 assumed a fixed noise level and achieved only 3 dB on this microphone. Voices, music and other changing sounds in the room are not noise to this filter and remain audible.
+- **Toolbar in recordings (version 1.0.5):** up to version 1.0.4 the floating toolbar and warnings were recorded even with "Hide PixelCapture from recordings" turned on, because Windows 10 does not hide windows with per-pixel transparency. They are opaque now. A full-screen recording did not contain the toolbar, open or closed, while a second one with the option turned off did.
 - **Interface:** start, pause, resume, stop, region selection, countdown, screenshot, rename, delete, verify, encoder test, tray and single instance were operated in the running application.
 
 ## Not tested

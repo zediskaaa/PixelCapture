@@ -8,7 +8,19 @@
 #include <QWidget>
 
 // Keeps a window out of every screen capture, including ours. Windows 10 2004 or newer.
-void excludeFromCapture(QWidget* window, bool exclude);
+// Returns whether the window really is in the requested state: Windows refuses to hide windows
+// with per-pixel transparency, so anything that must stay out of recordings has to be opaque.
+bool excludeFromCapture(QWidget* window, bool exclude);
+
+// Opaque borderless window whose rounded corners are cut out of its shape.
+class SolidOverlay : public QWidget {
+public:
+    SolidOverlay();
+
+protected:
+    bool event(QEvent*) override;
+    void paintPanel(QPainter& p, const QColor& fill, const QColor& border) const;
+};
 
 // The global shortcuts that Windows accepted, as text. Empty ones are not in use.
 struct Shortcuts {
@@ -17,7 +29,7 @@ struct Shortcuts {
 };
 
 // Small always-on-top bar shown while recording.
-class FloatingToolbar : public QWidget {
+class FloatingToolbar : public SolidOverlay {
     Q_OBJECT
 public:
     explicit FloatingToolbar(Controller& controller);
@@ -45,7 +57,7 @@ private:
 };
 
 // Warning shown while recording. Unlike a Windows notification it does not end up in the video.
-class RecordingNotice : public QWidget {
+class RecordingNotice : public SolidOverlay {
     Q_OBJECT
 public:
     RecordingNotice();

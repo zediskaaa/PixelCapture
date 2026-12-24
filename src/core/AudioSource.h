@@ -1,5 +1,7 @@
 #pragma once
 
+#include "NoiseReducer.h"
+
 #include "AudioTimeline.h"
 #include "SessionClock.h"
 #include "Types.h"
@@ -26,7 +28,6 @@ std::vector<AudioDevice> listAudioDevices(AudioKind kind);
 // `recordedId` is empty for the Windows default. Returns an empty string when there is none.
 std::wstring otherPlayingOutput(const std::wstring& recordedId);
 
-class NoiseReducer;
 
 // Captures one WASAPI endpoint. With a clock the samples go to an AudioTimeline at the media time
 // they were heard; without one the source only measures levels.
@@ -74,24 +75,6 @@ private:
     std::atomic<uint64_t> glitches_ = 0;
     HANDLE stop_ = nullptr;
     std::thread thread_;
-};
-
-// Spectral noise gate built on FFmpeg's afftdn filter: classic signal processing, no neural network.
-class NoiseReducer {
-public:
-    explicit NoiseReducer(int sampleRate);
-    ~NoiseReducer();
-    NoiseReducer(const NoiseReducer&) = delete;
-    NoiseReducer& operator=(const NoiseReducer&) = delete;
-
-    // Appends the filtered signal to `out`, delayed by delayFrames().
-    void process(const float* interleaved, int frames, std::vector<float>& out);
-    int delayFrames() const { return delay_; }
-
-private:
-    struct Impl;
-    std::unique_ptr<Impl> impl_;
-    int delay_ = 0;
 };
 
 }  // namespace pc

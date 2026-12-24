@@ -2,6 +2,7 @@
 
 #include "AudioEngine.h"
 #include "AudioTimeline.h"
+#include "NoiseReducer.h"
 #include "CapturePipeline.h"
 #include "Compositor.h"
 #include "EncoderPlan.h"
@@ -226,32 +227,56 @@ TEST(soft_limiter_is_transparent_then_bounded) {
 }
 
 TEST(noise_reducer_delay_and_effect) {
-    for (const int rate : {48000, 44100}) {
-        NoiseReducer reducer(rate);
-        std::mt19937 random(3);
-        std::normal_distribution<float> hiss(0, 0.004f);
-        std::vector<float> in(size_t(rate) * 4 * 2), out;
-        const int burst = rate * 3;
-        for (int i = 0; i < rate * 4; ++i) {
-            float s = hiss(random);
-            if (i >= burst && i < burst + rate / 2) s += 0.4f * std::sin(6.2831853f * 700 * float(i - burst) / rate);
-            in[size_t(i) * 2] = in[size_t(i) * 2 + 1] = s;
+    const auto db = [](double x) { return 20 * std::log10(x); };
+    for (const int rate : {48000, 44100, 96000}) {
+        // From a quiet headset to a boosted laptop microphone; the filter has to find the level itself.
+        for (const float level : {0.002f, 0.02f}) {
+            NoiseReducer reducer(rate);
+            std::mt19937 random(3);
+            std::normal_distribution<float> hiss(0, level);
+            std::vector<float> in(size_t(rate) * 5 * 2), out;
+            const int burst = rate * 4;
+            for (int i = 0; i < rate * 5; ++i) {
+                float s = hiss(random);
+                if (i < rate / 5) s = 0;  // devices start with digital silence
+                if (i >= burst && i < burst + rate / 2) s += 0.4f * std::sin(6.2831853f * 700 * float(i - burst) / float(rate));
+                in[size_t(i) * 2] = in[size_t(i) * 2 + 1] = s;
+            }
+            for (int i = 0; i + 441 <= rate * 5; i += 441) reducer.process(&in[size_t(i) * 2], 441, out);
+            const auto rms = [&](const std::vector<float>& v, int from, int n) {
+                double sum = 0;
+                for (int i = from; i < from + n; ++i) sum += double(v[size_t(i) * 2]) * v[size_t(i) * 2];
+                return std::sqrt(sum / n);
+            };
+            // The burst has to come out delayFrames() later, within a millisecond or two, and at its old level.
+            int onset = 0;
+            for (size_t i = size_t(burst - rate / 10); i < out.size() / 2; ++i)
+                if (std::abs(out[i * 2]) > 0.2f) { onset = int(i); break; }
+            CHECK_NEAR(onset - burst, reducer.delayFrames(), rate / 400);
+            const double early = db(rms(out, rate, rate / 2) / rms(in, rate, rate / 2));
+            const double late = db(rms(out, rate * 3, rate / 2) / rms(in, rate * 3, rate / 2));
+            const double tone = db(rms(out, burst + rate / 5, rate / 5) / (0.4 / std::sqrt(2.0)));
+            printf("    %d Hz, noise at %.0f dB: %.1f dB after one second, %.1f dB later, tone %+.2f dB\n", rate, db(level), early, late, tone);
+            CHECK(early < -15 && late < -15);
+            CHECK(std::abs(tone) < 0.5);
         }
-        for (int i = 0; i + 441 <= rate * 4; i += 441) reducer.process(&in[size_t(i) * 2], 441, out);
-        // The burst has to come out delayFrames() later, within a millisecond or two.
-        int onset = 0;
-        for (size_t i = size_t(burst - rate / 10); i < out.size() / 2; ++i)
-            if (std::abs(out[i * 2]) > 0.2f) { onset = int(i); break; }
-        CHECK_NEAR(onset - burst, reducer.delayFrames(), rate / 400);
-        const auto rms = [&](const std::vector<float>& v, int from, int n) {
-            double sum = 0;
-            for (int i = from; i < from + n; ++i) sum += v[size_t(i) * 2] * v[size_t(i) * 2];
-            return std::sqrt(sum / n);
-        };
-        const double before = rms(in, rate * 2, rate / 2), after = rms(out, rate * 2, rate / 2);
-        printf("    %d Hz: delay %d, noise %.1f dB\n", rate, onset - burst, 20 * std::log10(after / before));
-        CHECK(after < before * 0.5);
     }
+}
+
+TEST(noise_reducer_keeps_channels_apart) {
+    NoiseReducer reducer(48000);
+    std::mt19937 random(5);
+    std::normal_distribution<float> hiss(0, 0.001f);
+    std::vector<float> in(48000 * 3 * 2), out;
+    for (int i = 0; i < 48000 * 3; ++i) {
+        in[size_t(i) * 2] = hiss(random) + (i > 48000 * 2 ? 0.3f * std::sin(6.2831853f * 440 * float(i) / 48000) : 0.0f);
+        in[size_t(i) * 2 + 1] = hiss(random);
+    }
+    reducer.process(in.data(), 48000 * 3, out);
+    CHECK(out.size() / 2 == 48000 * 3 / size_t(reducer.delayFrames() / 3) * size_t(reducer.delayFrames() / 3));
+    float left = 0, right = 0;
+    for (size_t i = 48000 * 5 / 2; i < 48000 * 29 / 10; ++i) left = std::max(left, std::abs(out[i * 2])), right = std::max(right, std::abs(out[i * 2 + 1]));
+    CHECK(left > 0.27f && right < 0.01f);
 }
 
 // ---------------------------------------------------------------- configuration
