@@ -19,7 +19,7 @@ template <class E> E readEnum(const QSettings& s, const char* key, E fallback, i
     const int v = s.value(QLatin1String(key), int(fallback)).toInt();
     return v >= 0 && v < count ? E(v) : fallback;
 }
-constexpr int kSettingsVersion = 5;
+constexpr int kSettingsVersion = 6;
 }  // namespace
 
 const std::vector<Preset>& presets() {
@@ -130,7 +130,8 @@ void AppSettings::load() {
     livePreview = flag("app/livePreview", true);
     r.previewWhileRecording = flag("app/previewWhileRecording", true);
     closeToTray = flag("app/closeToTray", true);
-    showWhenFinished = flag("app/showWhenFinished", true);
+    // Up to version 1.3.2 this was on by default, and the window popped up after every recording.
+    showWhenFinished = number("app/settingsVersion", 1, 1, 1000) >= 6 && flag("app/showWhenFinished", false);
     toolbarPosition = s.value(QStringLiteral("app/toolbarPosition"), QPoint(-1, -1)).toPoint();
     const auto key = [&](const char* k, const char* d) { return QKeySequence(text(k, QLatin1String(d)), QKeySequence::PortableText); };
     hotkeyRecord = key("hotkeys/record", "Ctrl+Shift+F9");

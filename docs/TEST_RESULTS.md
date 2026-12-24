@@ -147,7 +147,7 @@ Up to version 1.3.0, starting a recording with a shortcut threw the user out of 
 
 Version 1.3.1 corrected the first cause only. Since 1.3.2 the toolbar, the region frame, the countdown and warnings stay hidden while a full-screen program is in front. When the test program was left during a recording, the toolbar appeared within 0.1 s, and going back to full screen worked with the toolbar open.
 
-After a stop with a shortcut, PixelCapture stays minimised. A click on Stop in the toolbar still brings it to the front. Actual games were not part of this test.
+After a stop with a shortcut, PixelCapture stays minimised. Since version 1.3.3 it also does so after a click on Stop in the toolbar, unless **Show the recording when it is finished** is turned on. Actual games were not part of this test.
 
 ## Not tested
 

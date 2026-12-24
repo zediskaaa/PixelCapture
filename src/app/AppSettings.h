@@ -25,7 +25,7 @@ public:
     bool excludeOwnWindows = true;
     bool livePreview = true;
     bool closeToTray = true;
-    bool showWhenFinished = true;
+    bool showWhenFinished = false;
     QPoint toolbarPosition{-1, -1};
 
     QKeySequence hotkeyRecord, hotkeyPause, hotkeyScreenshot, hotkeyMute;

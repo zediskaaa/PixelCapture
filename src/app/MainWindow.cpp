@@ -105,14 +105,14 @@ MainWindow::MainWindow(AppSettings& settings) : settings_(settings), controller_
             show();
             recordings_->showMessage(level, text);
             if (!stayBehind_) {
-                minimisedByUs_ = false;
                 bringToFront();
                 return;
             }
         } else {
             recorder_->showMessage(level, text, tr("Show"), show);
         }
-        if (!isVisible() || (stayBehind_ && isMinimized())) tray_.showMessage(tr("Recording saved"), QFileInfo(path).fileName() + QLatin1Char('\n') + summary, QSystemTrayIcon::Information, 5000);
+        // Nothing pops up unless the user asked to be shown the recording.
+        if (open && !fullScreenProgramInFront() && (!isVisible() || isMinimized())) tray_.showMessage(tr("Recording saved"), QFileInfo(path).fileName() + QLatin1Char('\n') + summary, QSystemTrayIcon::Information, 5000);
     });
     connect(&controller_, &Controller::screenshotSaved, this, [this](const QString& path) {
         if (controller_.isActive()) return;  // a notification would end up in the recording
@@ -282,6 +282,7 @@ void MainWindow::onStateChanged() {
         else ShowWindow(reinterpret_cast<HWND>(winId()), SW_SHOWMINNOACTIVE);
     }
     if (active) {
+        minimisedByUs_ = false;  // only a start that fails or is cancelled brings the window back
         if (!limitTimer_.isActive() && fullScreenProgramInFront()) logInfo("The toolbar waits until the full-screen program is left");
         overlaysWaiting_ = true;
         showOverlays();
