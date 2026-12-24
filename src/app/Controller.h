@@ -52,6 +52,8 @@ public:
     // The preview and the idle level meters only run while someone can see them.
     void setInterfaceVisible(bool visible);
     void restartPreview();
+    // Opens the chosen window when it is minimised, behind this program and without the focus.
+    void openTargetWindow();
     void applyLiveOptions();
 
     void toggleRecording();

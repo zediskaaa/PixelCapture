@@ -450,6 +450,152 @@ void testCapture() {
     run("window, Windows Graphics Capture", c, true);
 }
 
+// An ordinary window with a border, minimised from the start. Its stripes are one pixel wide, so the
+// slightest scaling blurs them.
+class PlainWindow {
+public:
+    explicit PlainWindow(bool maximised) {
+        std::atomic<HWND> made = nullptr;
+        thread_ = std::thread([&made, maximised] {
+            WNDCLASSW wc{};
+            wc.lpfnWndProc = [](HWND w, UINT m, WPARAM a, LPARAM b) -> LRESULT {
+                if (m == WM_DESTROY) PostQuitMessage(0);
+                return DefWindowProcW(w, m, a, b);
+            };
+            wc.hInstance = GetModuleHandleW(nullptr);
+            wc.lpszClassName = L"PixelCapturePlain";
+            uint32_t stripes[64];
+            for (int i = 0; i < 64; ++i) stripes[i] = i % 2 ? 0xC87828 : 0;
+            const HBITMAP bitmap = CreateBitmap(8, 8, 1, 32, stripes);
+            wc.hbrBackground = CreatePatternBrush(bitmap);
+            DeleteObject(bitmap);
+            RegisterClassW(&wc);
+            const HWND w = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_APPWINDOW, wc.lpszClassName, L"PixelCapture plain window", WS_OVERLAPPEDWINDOW, 80, 60, 700, 500,
+                                           nullptr, nullptr, wc.hInstance, nullptr);
+            WINDOWPLACEMENT p{sizeof p};
+            GetWindowPlacement(w, &p);
+            p.showCmd = SW_SHOWMINNOACTIVE;
+            if (maximised) p.flags = WPF_RESTORETOMAXIMIZED;
+            SetWindowPlacement(w, &p);
+            made = w;
+            MSG m;
+            while (GetMessageW(&m, nullptr, 0, 0) > 0) DispatchMessageW(&m);
+        });
+        while (!made) Sleep(1);
+        handle = made;
+    }
+    ~PlainWindow() {
+        PostMessageW(handle, WM_CLOSE, 0, 0);
+        thread_.join();
+    }
+    HWND handle = nullptr;
+
+private:
+    std::thread thread_;
+};
+
+// A window that is minimised when it is chosen has no picture and no real size yet. The preview has
+// to take both over when it opens, and follow later changes.
+void testWindow() {
+    const auto config = [](HWND w) {
+        auto c = baseConfig({});
+        c.target.kind = SourceKind::Window;
+        c.target.window = w;
+        return c;
+    };
+    const auto even = [](HWND w) {
+        const Rect r = windowFrame(w);
+        return Size{r.width & ~1, r.height & ~1};
+    };
+    for (const bool maximised : {false, true}) {
+        PlainWindow window(maximised);
+        std::mutex mutex;
+        Size size;
+        bool minimised = false;
+        int calls = 0;
+        CapturePipeline::Events events;
+        events.viewChanged = [&](Size s, bool m) {
+            std::lock_guard lock(mutex);
+            size = s;
+            minimised = m;
+            ++calls;
+        };
+        const auto wait = [&](bool wantMinimised) {
+            for (int i = 0; i < 300; ++i, Sleep(10)) {
+                std::lock_guard lock(mutex);
+                if (calls && minimised == wantMinimised && (wantMinimised || size == even(window.handle))) return true;
+            }
+            return false;
+        };
+        const auto target = std::make_shared<PreviewTarget>();
+        target->visible = true;  // draws even without a surface
+        CapturePipeline preview(config(window.handle), openCaptureSource(config(window.handle), 0), target, events);
+        preview.start(nullptr, nullptr, {});
+        expect(wait(true), "the minimised window was not reported");
+        const HWND foreground = GetForegroundWindow();
+        openMinimisedWindow(window.handle);
+        expect(wait(false), "the picture did not take the size of the opened window");
+        printf("%-10s opened          %dx%d%s\n", maximised ? "maximised" : "normal", size.width, size.height, IsZoomed(window.handle) ? " (maximised)" : "");
+        expect(bool(IsZoomed(window.handle)) == maximised, "the window did not open the way it was before");
+        expect(GetForegroundWindow() == foreground, "opening the window took the focus");
+        const auto colour = [&] {
+            const auto file = outputDir() / L"window.png";
+            std::atomic<int> done = 0;
+            preview.requestScreenshot(file, [&](const auto&, const std::string& e) { done = e.empty() ? 1 : 2; });
+            for (int i = 0; i < 300 && !done; ++i) Sleep(10);
+            std::error_code ec;
+            fs::remove(file, ec);
+            return done == 1;
+        };
+        expect(colour(), "no screenshot of the opened window");
+        if (maximised) continue;
+        SetWindowPos(window.handle, nullptr, 0, 0, 901, 420, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+        Sleep(100);
+        expect(wait(false), "the picture did not follow a larger window");
+        printf("%-10s resized         %dx%d\n", "", size.width, size.height);
+        ShowWindow(window.handle, SW_SHOWMINNOACTIVE);
+        expect(wait(true), "minimising was not reported");
+        expect(size.width > 800, "minimising changed the size of the picture");
+        openMinimisedWindow(window.handle);
+        Sleep(400);
+        expect(wait(false), "the picture has the wrong size after minimising and opening");
+        ShowWindow(window.handle, SW_SHOWMINNOACTIVE);
+        preview.stop();
+
+        // Started on the minimised window: opened first, recorded in its real size without scaling.
+        auto lossless = config(window.handle);
+        lossless.quality = Quality::TrueLossless;
+        lossless.chroma = ChromaMode::Rgb;
+        for (const auto& c : {config(window.handle), lossless}) {
+            ShowWindow(window.handle, SW_SHOWMINNOACTIVE);
+            // Minimised and opened once more in the middle.
+            const auto r = record(c, 2.0, nullptr, [&](RecordingSession&) {
+                Sleep(300);
+                ShowWindow(window.handle, SW_SHOWMINNOACTIVE);
+                Sleep(400);
+                openMinimisedWindow(window.handle);
+            });
+            expect(r.ok, "the recording did not survive minimising the window");
+            Size recorded;
+            int sharp = 0;
+            test::decodeFile(r.file, [&](const AVFrame* f, double) {
+                recorded = {f->width, f->height};
+                const auto px = test::toBgra(f);
+                const uint8_t* row = &px[size_t(f->height / 2) * f->width * 4];
+                sharp = 0;
+                for (int x = 100; x < 500; ++x) sharp += std::abs(int(row[x * 4 + 1]) - int(row[x * 4 + 5])) >= 110;  // green: 0 next to 120
+            });
+            const bool exact = c.quality == Quality::TrueLossless;
+            const Rect frame = windowFrame(window.handle);
+            printf("%-10s recorded %s %dx%d, %d of 400 stripes sharp\n", "", exact ? "lossless" : "default ", recorded.width, recorded.height, sharp);
+            expect(recorded == (exact ? Size{frame.width, frame.height} : even(window.handle)), "the recording does not have the size of the window");
+            expect(sharp == 400, "the recording is scaled");
+            std::error_code ec;
+            fs::remove(r.file, ec);
+        }
+    }
+}
+
 struct Pacing { int frames = 0; int unique = 0; int backwards = 0; std::map<uint32_t, int> steps; double worstGap = 0; };
 
 Pacing analysePacing(const fs::path& file, int width, int fps) {
@@ -735,13 +881,14 @@ int main(int argc, char** argv) {
     try {
         if (mode == "quality") testQuality(argc > 2 ? argv[2] : "");
         else if (mode == "capture") testCapture();
+        else if (mode == "window") testWindow();
         else if (mode == "pacing") testPacing(numbers.empty() ? std::vector{30, 60, 120, 144, 240} : numbers);
         else if (mode == "sync") testSync(numbers.empty() ? 20 : numbers[0]);
         else if (mode == "volume") testVolume();
         else if (mode == "lowdisk") testLowDisk();
         else if (mode == "endurance") testEndurance(numbers.empty() ? 60 : numbers[0], numbers.size() > 1 ? numbers[1] : 60);
         else {
-            printf("usage: live_tests quality | capture | pacing [FPS...] | sync [SECONDS] | volume | lowdisk | endurance [SECONDS] [FPS]\n");
+            printf("usage: live_tests quality | capture | window | pacing [FPS...] | sync [SECONDS] | volume | lowdisk | endurance [SECONDS] [FPS]\n");
             return 2;
         }
     } catch (const std::exception& e) {

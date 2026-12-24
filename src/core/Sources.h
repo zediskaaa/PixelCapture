@@ -22,7 +22,7 @@ struct WindowInfo {
     HWND handle = nullptr;
     std::wstring title;
     std::wstring process;
-    Size size;
+    Size size;                 // empty while the window is minimised
     bool isProtected = false;  // the application asked Windows not to allow capture
 };
 
@@ -32,5 +32,8 @@ std::vector<WindowInfo> listWindows();
 // Visible frame of a window in physical pixels, without the invisible resize border.
 Rect windowFrame(HWND window);
 bool windowIsProtected(HWND window);
+// Windows draws nothing for a minimised window, so it has to be opened before it can be captured.
+// Opens it without giving it the focus, below `below` when that is set. Does not wait.
+void openMinimisedWindow(HWND window, HWND below = nullptr);
 
 }  // namespace pc

@@ -168,12 +168,30 @@ void CapturePipeline::fail(const std::string& message) {
     if (events_.failed) events_.failed(message);
 }
 
+// A recording keeps the size it began with. The preview and the camera follow the window.
+void CapturePipeline::followSourceSize() {
+    if (encoder_ || !opened_.source->texture()) return;
+    const Rect crop = captureCrop(config_, opened_.source->size());
+    const Size wanted = resolveOutputSize({crop.width, crop.height}, config_);
+    if (wanted == output_) return;
+    compositor_ = std::make_unique<Compositor>(opened_.device, wanted);
+    output_ = wanted;
+}
+
+void CapturePipeline::reportView() {
+    const std::pair now{output_, minimised()};
+    if (reportedView_ && reportedView_->first == now.first && reportedView_->second == now.second) return;
+    reportedView_ = now;
+    if (events_.viewChanged) events_.viewChanged(now.first, now.second);
+}
+
 bool CapturePipeline::refresh() {
     auto& source = *opened_.source;
     bool dirty = false;
     switch (source.poll()) {
         case CaptureSource::Poll::NewFrame:
             ++counters_.captured;
+            followSourceSize();
             dirty = true;
             break;
         case CaptureSource::Poll::CursorChanged: dirty = true; break;
@@ -255,12 +273,14 @@ void CapturePipeline::previewLoop() {
     PreciseTimer timer;
     Ticks next = nowTicks();
     try {
+        reportView();
         while (WaitForSingleObject(stop_, 0) != WAIT_OBJECT_0) {
             const bool visible = preview_ && preview_->visible;
             const auto feed = camera();
             const int fps = std::max(visible ? std::clamp(preview_->maxFps.load(), 1, 60) : 4, feed ? feed->wantedFps() : 0);
             next = std::max(next + kTicksPerSecond / fps, nowTicks());
             if (!timer.waitUntil(next, stop_)) break;
+            reportView();
             bool pending;
             {
                 std::lock_guard lock(screenshotMutex_);
@@ -519,6 +539,8 @@ void CapturePipeline::takeScreenshot() {
     {
         std::lock_guard lock(screenshotMutex_);
         if (screenshotFile_.empty()) return;
+        // A minimised window is being opened for the screenshot; its picture follows in a moment.
+        if (!encoder_ && (!opened_.source->texture() || minimised())) return;
         file = std::exchange(screenshotFile_, {});
         done = std::exchange(screenshotDone_, nullptr);
     }

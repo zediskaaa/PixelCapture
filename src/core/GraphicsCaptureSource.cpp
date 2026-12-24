@@ -42,34 +42,45 @@ bool hasSessionProperty(const wchar_t* name) {
 class GraphicsCaptureSource final : public CaptureSource {
 public:
     GraphicsCaptureSource(std::shared_ptr<GraphicsDevice> device, const DisplayInfo* display, HWND window, bool cursor)
-        : device_(std::move(device)), window_(window) {
+        : device_(std::move(device)), window_(window), cursor_(cursor) {
         ComPtr<IDXGIDevice> dxgi;
         checkHr(device_->device()->QueryInterface(IID_PPV_ARGS(&dxgi)), "IDXGIDevice");
         winrt::com_ptr<::IInspectable> inspectable;
         checkHr(CreateDirect3D11DeviceFromDXGIDevice(dxgi.Get(), inspectable.put()), "WinRT Direct3D device");
         winrtDevice_ = inspectable.as<wgdx::Direct3D11::IDirect3DDevice>();
 
-        const auto interop = winrt::get_activation_factory<wgc::GraphicsCaptureItem, IGraphicsCaptureItemInterop>();
         if (window) {
-            checkHr(interop->CreateForWindow(window, winrt::guid_of<wgc::GraphicsCaptureItem>(), winrt::put_abi(item_)),
-                    "This window cannot be captured");
             if (auto d = displayOf(window)) applyDisplay(*d);
+            const Rect frame = windowFrame(window);
+            size_ = {std::max(frame.width, 1), std::max(frame.height, 1)};
+            if (IsIconic(window)) return;  // poll() begins when it opens
         } else {
-            checkHr(interop->CreateForMonitor(display->monitor, winrt::guid_of<wgc::GraphicsCaptureItem>(), winrt::put_abi(item_)),
-                    "This display cannot be captured");
             origin_ = {display->rect.x, display->rect.y};
+            size_ = {display->rect.width, display->rect.height};
             applyDisplay(*display);
         }
+        begin(display ? display->monitor : nullptr);
+    }
+
+    void begin(HMONITOR monitor) {
+        const auto interop = winrt::get_activation_factory<wgc::GraphicsCaptureItem, IGraphicsCaptureItemInterop>();
+        if (window_) {
+            checkHr(interop->CreateForWindow(window_, winrt::guid_of<wgc::GraphicsCaptureItem>(), winrt::put_abi(item_)),
+                    "This window cannot be captured");
+        } else {
+            checkHr(interop->CreateForMonitor(monitor, winrt::guid_of<wgc::GraphicsCaptureItem>(), winrt::put_abi(item_)),
+                    "This display cannot be captured");
+        }
+        // For a window this includes the invisible resize border; its pictures do not.
         const auto size = item_.Size();
         poolSize_ = size;
-        const Rect shown = visiblePart({size.Width, size.Height});
-        size_ = {shown.width, shown.height};
+        if (!window_) size_ = {size.Width, size.Height};
         format_ = hdr_ ? wgdx::DirectXPixelFormat::R16G16B16A16Float : wgdx::DirectXPixelFormat::B8G8R8A8UIntNormalized;
         pool_ = wgc::Direct3D11CaptureFramePool::CreateFreeThreaded(winrtDevice_, format_, kBuffers, size);
         arrived_ = pool_.FrameArrived(winrt::auto_revoke, [this](auto& pool, auto&) { onFrame(pool); });
         closed_ = item_.Closed(winrt::auto_revoke, [this](auto&, auto&) { isClosed_ = true; });
         session_ = pool_.CreateCaptureSession(item_);
-        if (hasSessionProperty(L"IsCursorCaptureEnabled")) session_.IsCursorCaptureEnabled(cursor);
+        if (hasSessionProperty(L"IsCursorCaptureEnabled")) session_.IsCursorCaptureEnabled(cursor_);
         if (hasSessionProperty(L"IsBorderRequired")) {
             try {
                 wgc::GraphicsCaptureAccess::RequestAccessAsync(wgc::GraphicsCaptureAccessKind::Borderless).get();
@@ -84,20 +95,41 @@ public:
         session_.StartCapture();
     }
 
-    ~GraphicsCaptureSource() override {
+    ~GraphicsCaptureSource() override { end(); }
+
+    void end() {
         arrived_.revoke();
         closed_.revoke();
         try {
-            session_.Close();
-            pool_.Close();
+            if (session_) session_.Close();
+            if (pool_) pool_.Close();
         } catch (...) {
         }
+        session_ = nullptr;
+        pool_ = nullptr;
         std::lock_guard lock(mutex_);
         latest_ = nullptr;
     }
 
     Poll poll() override {
         if (isClosed_ || (window_ && !IsWindow(window_))) return Poll::Closed;
+        if (window_ && IsIconic(window_)) {
+            // Windows draws nothing now, so the last real picture stays. A capture that lives through
+            // this keeps wrong edges after the window opens; it is begun anew then.
+            if (session_) end();
+            openSince_ = 0;
+            return Poll::NoChange;
+        }
+        if (!session_) {
+            const Ticks now = nowTicks();
+            if (!openSince_) openSince_ = now;
+            if (now - openSince_ < kOpening) return Poll::NoChange;
+            try {
+                begin(nullptr);
+            } catch (const winrt::hresult_error& e) {
+                throw Error("Windows Graphics Capture: " + winrt::to_string(e.message()));
+            }
+        }
         wgc::Direct3D11CaptureFrame frame{nullptr};
         {
             std::lock_guard lock(mutex_);
@@ -140,6 +172,7 @@ public:
 
 private:
     static constexpr int kBuffers = 3;
+    static constexpr Ticks kOpening = 200 * kTicksPerMs;  // a window that just opened is still growing
 
     // Windows pushes the resize border of a maximised window past the edges of the screen and still
     // captures it. Only the part the user can see belongs in the recording.
@@ -194,6 +227,8 @@ private:
 
     std::shared_ptr<GraphicsDevice> device_;
     HWND window_;
+    bool cursor_;
+    Ticks openSince_ = 0;
     POINT origin_{};
     wgdx::Direct3D11::IDirect3DDevice winrtDevice_{nullptr};
     wgdx::DirectXPixelFormat format_{};

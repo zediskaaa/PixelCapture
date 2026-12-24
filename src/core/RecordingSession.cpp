@@ -36,6 +36,14 @@ RecordingSession::RecordingSession(const RecordingConfig& config, const std::vec
         throw Error(std::format("No encoder for {} {} with the setting \"{}\" works on this computer", displayName(config.codec),
                                 displayName(config.chroma), displayName(config.backend)));
 
+    if (const HWND window = config_.target.window; config_.target.kind == SourceKind::Window && IsWindow(window) && IsIconic(window)) {
+        // The size of the recording is fixed at the start, so the window needs its real size first.
+        openMinimisedWindow(window);
+        for (int i = 0; i < 100 && IsIconic(window); ++i) Sleep(20);
+        if (IsIconic(window)) throw Error("The selected window is minimised and could not be opened. Open it, then start again.");
+        Sleep(300);  // the opening animation
+    }
+
     CapturePipeline::Events events;
     events.sourceClosed = [this] { onEvent_(Event::SourceClosed, "The recorded window was closed."); };
     events.failed = [this](const std::string& m) { onEvent_(Event::Failed, m); };
@@ -127,7 +135,7 @@ void RecordingSession::monitorLoop() {
     Ticks lastTime = nowTicks(), lastWarning = 0;
     Ticks lastMedia = clock_.mediaTime(lastTime);
     int slowSeconds = 0;
-    bool lowSpaceShown = false, diskFullShown = false, wrongOutputShown = false;
+    bool lowSpaceShown = false, diskFullShown = false, wrongOutputShown = false, wasMinimised = false;
     while (WaitForSingleObject(stopMonitor_, 1000) != WAIT_OBJECT_0) {
         const Ticks now = nowTicks(), media = clock_.mediaTime(now);
         const double elapsed = double(now - lastTime) / kTicksPerSecond;
@@ -174,6 +182,8 @@ void RecordingSession::monitorLoop() {
             diskFullShown = true;
             onEvent_(Event::DiskFull, "The disk is almost full. The recording was stopped to keep the file intact.");
         }
+        if (const bool minimised = pipeline_->minimised(); minimised != std::exchange(wasMinimised, minimised) && minimised)
+            warn("The recorded window is minimised. The recording shows its last picture until you open it again.");
         // The usual reason for a recording without sound: it plays on another output.
         if (const auto* s = audio(AudioKind::System); s && !wrongOutputShown && active > 0 && !s->muted() && !s->heard()) {
             if (const auto name = otherPlayingOutput(config_.audio.system.deviceId); !name.empty()) {

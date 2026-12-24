@@ -11,6 +11,7 @@
 #include <deque>
 #include <functional>
 #include <mutex>
+#include <optional>
 #include <thread>
 
 namespace pc {
@@ -63,6 +64,9 @@ public:
         std::function<void()> sourceClosed;
         std::function<void(const std::string&)> failed;
         std::function<void(const std::string&)> warning;
+        // Preview only: the first state, then every change of the picture's size or of the window
+        // being minimised. Called on the capture thread.
+        std::function<void(Size, bool minimised)> viewChanged;
     };
 
     CapturePipeline(const RecordingConfig& config, OpenedSource opened, std::shared_ptr<PreviewTarget> preview, Events events);
@@ -73,6 +77,7 @@ public:
     Size outputSize() const { return output_; }
     const std::shared_ptr<GraphicsDevice>& device() const { return opened_.device; }
     const DisplayInfo& display() const { return opened_.display; }
+    bool minimised() const { return config_.target.kind == SourceKind::Window && IsIconic(config_.target.window); }
     const char* methodName() const { return opened_.source->methodName(); }
 
     // Starts the threads. `clock` and `encoder` are null for a pure preview.
@@ -94,6 +99,8 @@ private:
     void captureLoop();
     void previewLoop();
     void encodeLoop();
+    void followSourceSize();
+    void reportView();
     bool refresh();             // polls everything and redraws the canvas when needed
     void emitFrame(int64_t index, bool changed);
     void enqueue(FramePtr frame);
@@ -112,6 +119,7 @@ private:
     std::unique_ptr<Compositor> compositor_;
     std::unique_ptr<Webcam> webcam_;
     bool webcamErrorShown_ = false;
+    std::optional<std::pair<Size, bool>> reportedView_;
 
     const SessionClock* clock_ = nullptr;
     VideoEncoder* encoder_ = nullptr;

@@ -59,6 +59,7 @@ RecorderPage::RecorderPage(Controller& controller, QWidget* parent) : QWidget(pa
 
     connect(&controller_, &Controller::stateChanged, this, &RecorderPage::updateState);
     connect(&controller_, &Controller::encodersChanged, this, &RecorderPage::updateSummary);
+    connect(&controller_, &Controller::previewChanged, this, &RecorderPage::updateSummary);
     connect(&controller_, &Controller::levels, this, [this](float system, float mic) {
         meter_[0]->setPeak(system);
         meter_[1]->setPeak(mic);
@@ -158,13 +159,16 @@ QWidget* RecorderPage::buildSourceBar() {
             return;
         }
         fillSources();
+        controller_.openTargetWindow();
         changed(true);
     });
     connect(selectRegion_, &QPushButton::clicked, this, beginRegion);
     connect(refreshSources_, &QToolButton::clicked, this, [this] { fillSources(); });
     connect(source_, &QComboBox::activated, this, [this](int) {
-        if (config_.target.kind == SourceKind::Window) config_.target.window = reinterpret_cast<HWND>(source_->currentData().toULongLong());
-        else {
+        if (config_.target.kind == SourceKind::Window) {
+            config_.target.window = reinterpret_cast<HWND>(source_->currentData().toULongLong());
+            controller_.openTargetWindow();
+        } else {
             const auto name = source_->currentData().toString().toStdWString();
             if (config_.target.kind == SourceKind::Region && name != config_.target.displayName) config_.target.region.x = config_.target.region.y = 0;
             config_.target.displayName = name;
@@ -189,8 +193,9 @@ void RecorderPage::fillSources() {
         }
         int index = source_->findData(QVariant::fromValue(qulonglong(reinterpret_cast<uintptr_t>(config_.target.window))));
         if (index < 0 && !windows.empty()) {
-            index = 0;
-            config_.target.window = windows.front().handle;
+            const auto open = std::find_if(windows.begin(), windows.end(), [](const WindowInfo& x) { return !x.size.empty(); });
+            index = open == windows.end() ? 0 : int(open - windows.begin());
+            config_.target.window = windows[size_t(index)].handle;
             if (isVisible()) controller_.restartPreview();
         }
         source_->setCurrentIndex(index);
@@ -690,9 +695,10 @@ void RecorderPage::updateSummary() {
     conflict_->setVisible(!problems.isEmpty());
 
     Size source;
+    const bool minimised = config_.target.kind == SourceKind::Window && IsIconic(config_.target.window);
     if (config_.target.kind == SourceKind::Window) {
         const auto r = windowFrame(config_.target.window);
-        source = {r.width, r.height};
+        if (!minimised) source = {r.width, r.height};
     } else if (const auto d = findDisplay(config_.target.displayName)) {
         const auto r = captureCrop(config_, {d->rect.width, d->rect.height});
         source = {r.width, r.height};
@@ -713,7 +719,7 @@ void RecorderPage::updateSummary() {
         return;
     }
     const auto out = source.empty() ? Size{} : resolveOutputSize(source, config_);
-    const auto text = tr("%1 × %2  ·  %3 FPS  ·  %4").arg(out.width).arg(out.height).arg(config_.fps);
+    const auto text = (minimised ? tr("Minimised") : tr("%1 × %2").arg(out.width).arg(out.height)) + tr("  ·  %1 FPS  ·  %2").arg(config_.fps);
     summary_->setText(text.arg(encoder.section(QStringLiteral(" ·"), 0, 0)));
     summary_->setToolTip(text.arg(encoder));
 }

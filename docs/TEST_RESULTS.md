@@ -114,6 +114,15 @@ Short recordings checked with FFprobe. Resolution, frame rate, codec and duratio
 - **Toolbar in recordings (version 1.0.5):** up to version 1.0.4 the floating toolbar and warnings were recorded even with "Hide PixelCapture from recordings" turned on, because Windows 10 does not hide windows with per-pixel transparency. They are opaque now. A full-screen recording did not contain the toolbar, open or closed, while a second one with the option turned off did.
 - **Interface:** start, pause, resume, stop, region selection, countdown, screenshot, rename, delete, verify, encoder test, tray and single instance were operated in the running application.
 
+## Windows that were minimised or resized (version 1.1.1)
+
+Up to version 1.1.0, choosing a minimised window gave a black preview, and a tiny picture (for example 146 × 20) once it was opened. Two related faults were found:
+
+- The canvas of every window with a resize border included that invisible border, for example 700 × 500 for a 686 × 493 picture. The picture was enlarged by about 1 % to fit, which softened text. The earlier window test missed it because its window has no border.
+- After a window was minimised and opened again, Windows reported wrong edges to the running capture.
+
+`live_tests window` now uses an ordinary window with stripes one pixel wide. It opens a minimised window, resizes it, minimises it and opens it again, also in the middle of a recording. The preview had the exact size of the window each time, opening it did not take the focus, and all 400 stripes checked stayed sharp in the default and the lossless recording.
+
 ## Virtual camera (version 1.1.0)
 
 - **Browser:** Microsoft Edge listed the camera and opened it at 1920 × 1080 with 30 and 60 FPS, 1280 × 720, 640 × 480 and 640 × 360. It received 30.0 to 30.1 and 60.3 pictures per second. Eight test colors arrived within 1 of 255.

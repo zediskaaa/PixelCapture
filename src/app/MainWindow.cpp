@@ -233,7 +233,7 @@ void MainWindow::takeScreenshot() {
 
 QRect MainWindow::targetRect() const {
     const auto& t = settings_.recording.target;
-    if (t.kind == SourceKind::Window) {
+    if (t.kind == SourceKind::Window && !IsIconic(t.window)) {
         const auto r = windowFrame(t.window);
         return {r.x, r.y, r.width, r.height};
     }

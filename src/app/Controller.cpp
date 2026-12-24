@@ -130,6 +130,12 @@ void Controller::stopPreview() {
     worker_.post([this] { preview_.reset(); });
 }
 
+void Controller::openTargetWindow() {
+    const auto& t = settings_.recording.target;
+    if (t.kind != SourceKind::Window) return;
+    openMinimisedWindow(t.window, previewWidget_ ? reinterpret_cast<HWND>(previewWidget_->window()->winId()) : nullptr);
+}
+
 void Controller::restartPreview() {
     if (!previewWidget_ || state_ != State::Idle) return;
     const int generation = ++previewGeneration_;
@@ -152,7 +158,6 @@ void Controller::restartPreview() {
         if (generation != previewGeneration_) return;
         preview_.reset();
         QString problem;
-        QSize size;
         try {
             CapturePipeline::Events events;
             events.sourceClosed = [this] {
@@ -169,20 +174,27 @@ void Controller::restartPreview() {
                 });
             };
             events.warning = [this](const std::string& m) { onUi([this, text = q(m)] { Q_EMIT message(1, text); }); };
+            events.viewChanged = [this, generation, draws](Size s, bool minimised) {
+                onUi([this, generation, draws, s, minimised] {
+                    if (generation != previewGeneration_ || !previewWidget_) return;
+                    previewWidget_->setPictureSize({s.width, s.height});
+                    if (draws) previewWidget_->setShowing(!minimised, tr("This window is minimised. Open it to see it here."));
+                    Q_EMIT previewChanged(true, {});
+                });
+            };
             preview_ = std::make_unique<CapturePipeline>(config, openCaptureSource(config, 0), target, events);
-            size = {preview_->outputSize().width, preview_->outputSize().height};
             preview_->setCamera(feed);
             preview_->start(nullptr, nullptr, {});
         } catch (const std::exception& e) {
             preview_.reset();
             problem = q(e.what());
         }
-        onUi([this, generation, problem, size, draws] {
+        if (problem.isEmpty()) return;  // viewChanged shows the picture
+        onUi([this, generation, problem, draws] {
             if (generation != previewGeneration_ || !previewWidget_) return;
-            previewWidget_->setPictureSize(size);
-            if (draws) previewWidget_->setShowing(problem.isEmpty(), problem);
-            Q_EMIT previewChanged(problem.isEmpty(), problem);
-            if (feed_ && !problem.isEmpty()) Q_EMIT message(1, tr("The virtual camera has no picture. %1").arg(problem));
+            if (draws) previewWidget_->setShowing(false, problem);
+            Q_EMIT previewChanged(false, problem);
+            if (feed_) Q_EMIT message(1, tr("The virtual camera has no picture. %1").arg(problem));
         });
     });
 }
@@ -294,6 +306,7 @@ void Controller::start() {
         Q_EMIT message(0, tr("Still checking which encoders work on this computer. Try again in a moment."));
         return;
     }
+    openTargetWindow();
     countdown_ = settings_.countdownSeconds;
     if (countdown_ <= 0) {
         beginSession();
@@ -425,6 +438,7 @@ void Controller::takeScreenshot() {
     };
     std::error_code ec;
     std::filesystem::create_directories(dir, ec);
+    if (!session_) openTargetWindow();
     if (session_) {
         session_->pipeline().requestScreenshot(file, done);
         return;

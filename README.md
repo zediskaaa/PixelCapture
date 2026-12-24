@@ -18,7 +18,7 @@ A native screen recorder for Windows 10 and 11 that puts sharp text and even fra
 
 ## Install
 
-Run `PixelCapture-1.1.0-setup.exe`. It does not need administrator rights and brings everything it needs. The installer is not code-signed, so Windows SmartScreen may show a warning.
+Run `PixelCapture-1.1.1-setup.exe`. It does not need administrator rights and brings everything it needs. The installer is not code-signed, so Windows SmartScreen may show a warning.
 
 Requirements: Windows 10 version 1903 or newer, 64-bit, and a graphics card with Direct3D 11.
 
@@ -71,6 +71,7 @@ For small colored text, choose the **Code and text** preset. It keeps full color
 
 - While you record or use the virtual camera, PixelCapture's own window is black in screenshots made by other programs. Turn off **Hide PixelCapture from recordings** in Settings to change that.
 - Protected content (DRM video, windows that block capture) stays black. PixelCapture does not work around this.
+- Windows draws nothing for a minimised window. PixelCapture opens the window, behind its own, when you choose or record it.
 - On Windows 10, window recording uses Windows Graphics Capture, which draws a yellow border around the window and delivers at most about 60 new pictures per second. Display and region recording have neither limit.
 - A recording cannot contain more distinct pictures than the display shows. At 100 Hz, a 120 FPS file repeats some pictures, and PixelCapture tells you when recording begins.
 - HDR displays are converted to SDR with a notice. HDR files are not written.

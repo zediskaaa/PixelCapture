@@ -140,8 +140,10 @@ std::vector<WindowInfo> listWindows() {
             info.handle = window;
             info.title.assign(title, size_t(n));
             const Rect frame = windowFrame(window);
-            info.size = {frame.width, frame.height};
-            if (!IsIconic(window) && (frame.width < 32 || frame.height < 32)) return TRUE;
+            if (!IsIconic(window)) {
+                if (frame.width < 32 || frame.height < 32) return TRUE;
+                info.size = {frame.width, frame.height};
+            }
             DWORD pid = 0;
             GetWindowThreadProcessId(window, &pid);
             info.process = processName(pid);
@@ -157,6 +159,13 @@ Rect windowFrame(HWND window) {
     RECT r{};
     if (FAILED(DwmGetWindowAttribute(window, DWMWA_EXTENDED_FRAME_BOUNDS, &r, sizeof r))) GetWindowRect(window, &r);
     return {r.left, r.top, r.right - r.left, r.bottom - r.top};
+}
+
+void openMinimisedWindow(HWND window, HWND below) {
+    if (!IsWindow(window) || !IsIconic(window)) return;
+    // Posted, so a program that does not respond cannot block this one.
+    ShowWindowAsync(window, SW_SHOWNOACTIVATE);
+    if (below) SetWindowPos(window, below, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
 }
 
 bool windowIsProtected(HWND window) {

@@ -52,7 +52,7 @@ int listEverything() {
                           d.rect.x, d.rect.y, d.refreshHz, d.scale * 100, d.rotation * 90, d.hdr ? "HDR " : "", d.primary ? "primary" : ""));
     for (const auto& w : listWindows())
         print(std::format("window   {}  {}x{}  [{}] {}{}\n", reinterpret_cast<uintptr_t>(w.handle), w.size.width, w.size.height, toUtf8(w.process),
-                          toUtf8(w.title), w.isProtected ? "  (protected)" : ""));
+                          toUtf8(w.title), w.isProtected ? "  (protected)" : w.size.empty() ? "  (minimised)" : ""));
     for (const auto& a : listAudioDevices(AudioKind::System)) print(std::format("output   {}{}\n", toUtf8(a.name), a.isDefault ? "  (default)" : ""));
     for (const auto& a : listAudioDevices(AudioKind::Microphone)) print(std::format("input    {}{}\n", toUtf8(a.name), a.isDefault ? "  (default)" : ""));
     for (const auto& c : listWebcams()) print(std::format("camera   {}\n", toUtf8(c.name)));
