@@ -114,7 +114,13 @@ void Controller::setInterfaceVisible(bool visible) {
     if (interfaceVisible_ == visible) return;
     interfaceVisible_ = visible;
     updateMonitors();
-    if (state_ == State::Idle) visible ? previewDelay_.start() : stopPreview();
+    if (state_ != State::Idle) return;
+    if (visible) {
+        // With the camera on, the pipeline kept running and picks the preview up again by itself.
+        if (!feed_ || !previewDraws_) previewDelay_.start();
+    } else if (!feed_) {
+        stopPreview();
+    }
 }
 
 void Controller::stopPreview() {
@@ -128,44 +134,55 @@ void Controller::restartPreview() {
     if (!previewWidget_ || state_ != State::Idle) return;
     const int generation = ++previewGeneration_;
     previewDelay_.stop();
-    if (!interfaceVisible_ || !settings_.livePreview) {
-        previewWidget_->setShowing(false, settings_.livePreview ? QString() : tr("Live preview is turned off in Settings."));
+    const bool draws = previewDraws_ = interfaceVisible_ && settings_.livePreview;
+    if (!draws) previewWidget_->setShowing(false, settings_.livePreview ? QString() : tr("Live preview is turned off in Settings."));
+    if (!draws && !feed_) {
         worker_.post([this] { preview_.reset(); });
         return;
     }
-    previewWidget_->renewSurface();
-    const auto target = previewWidget_->target();
-    target->maxFps = 30;
+    std::shared_ptr<PreviewTarget> target;
+    if (draws) {
+        previewWidget_->renewSurface();
+        target = previewWidget_->target();
+        target->maxFps = 30;
+    }
     auto config = settings_.recording;
     // The preview shows the picture before scaling is chosen, so it never needs a large canvas.
-    worker_.post([this, generation, target, config] {
+    worker_.post([this, generation, target, config, draws, feed = feed_] {
         if (generation != previewGeneration_) return;
         preview_.reset();
         QString problem;
         QSize size;
         try {
             CapturePipeline::Events events;
-            events.sourceClosed = [this] { onUi([this] { Q_EMIT previewChanged(false, tr("The selected window was closed.")); }); };
+            events.sourceClosed = [this] {
+                onUi([this] {
+                    Q_EMIT previewChanged(false, tr("The selected window was closed."));
+                    if (feed_) Q_EMIT message(1, tr("The virtual camera has no picture because the selected window was closed. Choose another source."));
+                });
+            };
             events.failed = [this, generation](const std::string& m) {
                 onUi([this, generation, text = q(m)] {
                     if (generation != previewGeneration_) return;
-                    if (previewWidget_) previewWidget_->setShowing(false, text);
+                    if (previewWidget_ && previewDraws_) previewWidget_->setShowing(false, text);
                     previewDelay_.start(2000);  // for example after a driver reset
                 });
             };
             events.warning = [this](const std::string& m) { onUi([this, text = q(m)] { Q_EMIT message(1, text); }); };
             preview_ = std::make_unique<CapturePipeline>(config, openCaptureSource(config, 0), target, events);
             size = {preview_->outputSize().width, preview_->outputSize().height};
+            preview_->setCamera(feed);
             preview_->start(nullptr, nullptr, {});
         } catch (const std::exception& e) {
             preview_.reset();
             problem = q(e.what());
         }
-        onUi([this, generation, problem, size] {
+        onUi([this, generation, problem, size, draws] {
             if (generation != previewGeneration_ || !previewWidget_) return;
             previewWidget_->setPictureSize(size);
-            previewWidget_->setShowing(problem.isEmpty(), problem);
+            if (draws) previewWidget_->setShowing(problem.isEmpty(), problem);
             Q_EMIT previewChanged(problem.isEmpty(), problem);
+            if (feed_ && !problem.isEmpty()) Q_EMIT message(1, tr("The virtual camera has no picture. %1").arg(problem));
         });
     });
 }
@@ -175,6 +192,30 @@ void Controller::applyLiveOptions() {
     const LiveOptions o{r.captureCursor, r.highlightCursor, r.showClicks, r.webcam.x, r.webcam.y, r.webcam.size};
     if (session_) session_->pipeline().setOptions(o);
     else worker_.post([this, o] { if (preview_) preview_->setOptions(o); });
+}
+
+void Controller::setCameraOn(bool on) {
+    if (on == cameraOn()) return;
+    if (state_ == State::Starting || state_ == State::Finishing) return;
+    if (on) {
+        try {
+            // Setup registers the camera. This covers copies that were moved or never installed.
+            const auto directory = cameraDirectory();
+            if (!cameraInstalled(directory)) installCamera(directory);
+            feed_ = std::make_shared<CameraFeed>();
+        } catch (const std::exception& e) {
+            Q_EMIT message(2, q(e.what()));
+            Q_EMIT cameraChanged();
+            return;
+        }
+        logInfo("Virtual camera on");
+    } else {
+        feed_.reset();
+        logInfo("Virtual camera off");
+    }
+    if (session_) session_->pipeline().setCamera(feed_);
+    Q_EMIT cameraChanged();
+    restartPreview();
 }
 
 void Controller::updateMonitors() {
@@ -297,6 +338,7 @@ void Controller::beginSession() {
                 return;
             }
             session_ = session;
+            session_->pipeline().setCamera(feed_);
             activeEncoder_ = q(session->plan().label());
             recordedSize_ = {session->outputSize().width, session->outputSize().height};
             if (previewWidget_) previewWidget_->setPictureSize(recordedSize_);
@@ -355,6 +397,8 @@ void Controller::stop() {
 
 void Controller::shutdown(std::function<void()> done) {
     if (state_ == State::Countdown) toggleRecording();
+    if (session_) session_->pipeline().setCamera(nullptr);
+    feed_.reset();
     stopPreview();
     interfaceVisible_ = false;
     updateMonitors();

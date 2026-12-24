@@ -10,7 +10,7 @@ $stage = "$root\dist\PixelCapture"
 if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
 New-Item -ItemType Directory -Force $stage, "$stage\licenses" | Out-Null
 Copy-Item "$bin\PixelCapture.exe", "$bin\pixelcapture-cli.exe", "$bin\*.dll" $stage
-Copy-Item -Recurse "$bin\platforms", "$bin\imageformats" $stage
+Copy-Item -Recurse "$bin\platforms", "$bin\imageformats", "$bin\camera" $stage
 
 # The Visual C++ runtime travels with the application, so nothing else has to be installed.
 $crt = Get-ChildItem "$env:VCToolsRedistDir\x64" -Directory -Filter 'Microsoft.VC*.CRT' | Select-Object -First 1

@@ -31,6 +31,8 @@ private:
     void buildTray();
     void registerHotkeys();
     void applyCaptureExclusion();
+    bool hidesFromCapture() const;
+    void takeScreenshot();
     void updateVisibility();
     void onStateChanged();
     void onMessage(int level, const QString& text);
@@ -49,7 +51,7 @@ private:
     SettingsPage* settingsPage_;
     QSystemTrayIcon tray_;
     QMenu* trayMenu_;
-    QAction *trayRecord_, *trayPause_, *trayShot_;
+    QAction *trayRecord_, *trayPause_, *trayShot_, *trayCamera_;
     FloatingToolbar toolbar_;
     RecordingNotice notice_;
     RegionFrame frame_;
@@ -57,6 +59,7 @@ private:
     QTimer limitTimer_;
     bool quitting_ = false;
     bool minimisedByUs_ = false;
+    bool hideForScreenshot_ = false;
     bool trayHintShown_ = false;
     QString lastRecording_;
 };

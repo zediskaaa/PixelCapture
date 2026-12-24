@@ -141,6 +141,16 @@ void CapturePipeline::setOptions(const LiveOptions& options) {
     optionsChanged_ = true;
 }
 
+void CapturePipeline::setCamera(std::shared_ptr<CameraFeed> feed) {
+    std::lock_guard lock(optionsMutex_);
+    camera_ = std::move(feed);
+}
+
+std::shared_ptr<CameraFeed> CapturePipeline::camera() {
+    std::lock_guard lock(optionsMutex_);
+    return camera_;
+}
+
 void CapturePipeline::requestScreenshot(std::filesystem::path file, ScreenshotDone done) {
     std::lock_guard lock(screenshotMutex_);
     screenshotFile_ = std::move(file);
@@ -247,7 +257,8 @@ void CapturePipeline::previewLoop() {
     try {
         while (WaitForSingleObject(stop_, 0) != WAIT_OBJECT_0) {
             const bool visible = preview_ && preview_->visible;
-            const int fps = visible ? std::clamp(preview_->maxFps.load(), 1, 60) : 4;
+            const auto feed = camera();
+            const int fps = std::max(visible ? std::clamp(preview_->maxFps.load(), 1, 60) : 4, feed ? feed->wantedFps() : 0);
             next = std::max(next + kTicksPerSecond / fps, nowTicks());
             if (!timer.waitUntil(next, stop_)) break;
             bool pending;
@@ -255,10 +266,14 @@ void CapturePipeline::previewLoop() {
                 std::lock_guard lock(screenshotMutex_);
                 pending = !screenshotFile_.empty();
             }
-            if (!visible && !pending) continue;
+            if (!visible && !pending && !feed) {
+                feedCamera(false);  // lets go of a feed that was just switched off
+                continue;
+            }
             const bool changed = refresh();
             if (failed_) break;
             presentPreview(changed);
+            feedCamera(changed);
             takeScreenshot();
         }
     } catch (const std::exception& e) {
@@ -284,6 +299,7 @@ void CapturePipeline::captureLoop() {
                     const bool changed = refresh();
                     changedWhilePaused_ |= changed;
                     presentPreview(changed);
+                    feedCamera(changed);
                     takeScreenshot();
                 }
                 continue;
@@ -302,6 +318,7 @@ void CapturePipeline::captureLoop() {
             emitFrame(next, changed || std::exchange(changedWhilePaused_, false));
             ++next;
             presentPreview(changed);
+            feedCamera(changed);
             takeScreenshot();
         }
         // The last picture stays on screen until the exact end of the recording.
@@ -455,6 +472,45 @@ void CapturePipeline::presentPreview(bool changed) {
         return;
     }
     previewStale_ = false;
+}
+
+void CapturePipeline::feedCamera(bool changed) {
+    const auto feed = camera();
+    if (feed != cameraShown_) {
+        cameraShown_ = feed;
+        cameraCompositor_.reset();
+        cameraStale_ = true;
+        nextCamera_ = 0;
+    }
+    cameraStale_ |= changed;
+    if (!feed) return;
+    try {
+        // The camera has a fixed size, so the picture is drawn a second time on a canvas of its own.
+        if (!cameraCompositor_) cameraCompositor_ = std::make_unique<Compositor>(opened_.device, CameraFeed::size());
+        feed->beat();
+        if (cameraCompositor_->readbackPending()) {
+            AVFrame target{};
+            feed->prepare(target);
+            cameraCompositor_->finishReadback(&target);
+            feed->publish();
+        }
+        const Ticks now = nowTicks();
+        cameraStale_ |= now > nextCamera_ + kTicksPerSecond;  // a still screen, once in a while
+        if (!cameraStale_ || now < nextCamera_) return;
+        nextCamera_ = now + kTicksPerSecond / feed->wantedFps() - 4 * kTicksPerMs;
+        SourceView view;
+        view.texture = compositor_->canvasView();
+        view.size = output_;
+        view.crop = {0, 0, output_.width, output_.height};
+        cameraCompositor_->drawSource(view);
+        cameraCompositor_->beginReadback(AV_PIX_FMT_NV12, 0);
+        cameraStale_ = false;
+    } catch (const std::exception& e) {
+        // A camera problem must never stop a recording.
+        setCamera(nullptr);
+        logError("Virtual camera: {}", e.what());
+        if (events_.warning) events_.warning(std::string("The virtual camera stopped. ") + e.what());
+    }
 }
 
 void CapturePipeline::takeScreenshot() {

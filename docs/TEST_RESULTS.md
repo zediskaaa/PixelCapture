@@ -20,7 +20,7 @@ Memory is the private memory of the process, which is stricter than the working 
 
 ## Automated tests
 
-34 unit tests pass in the release and debug builds. They cover the clock and pauses, audio gaps and drift, noise reduction, encoder options, color conversion, scaling, rotated displays, HDR mapping, pointer shapes, the webcam overlay, lossless encoding, conversion between containers, recovery of a truncated file, file naming and file verification.
+36 unit tests pass in the release and debug builds. They cover the clock and pauses, audio gaps and drift, noise reduction, encoder options, color conversion, scaling, rotated displays, HDR mapping, pointer shapes, the webcam overlay, scaling and colors of the virtual camera, lossless encoding, conversion between containers, recovery of a truncated file, file naming and file verification.
 
 ## Capture accuracy
 
@@ -113,6 +113,15 @@ Short recordings checked with FFprobe. Resolution, frame rate, codec and duratio
 - **Noise reduction (version 1.0.5):** the same microphone was recorded three times at the same moment with and without it. Steady room noise fell from about -37 dB to -63 dB and the filter took effect within half a second. The start-up phase was shortened afterwards; the final filter gave the same levels on two of these recordings. With synthetic speech added to that noise, pauses became about 21 dB quieter and the speech level changed by 0.4 dB. The filter used up to version 1.0.4 assumed a fixed noise level and achieved only 3 dB on this microphone. Voices, music and other changing sounds in the room are not noise to this filter and remain audible.
 - **Toolbar in recordings (version 1.0.5):** up to version 1.0.4 the floating toolbar and warnings were recorded even with "Hide PixelCapture from recordings" turned on, because Windows 10 does not hide windows with per-pixel transparency. They are opaque now. A full-screen recording did not contain the toolbar, open or closed, while a second one with the option turned off did.
 - **Interface:** start, pause, resume, stop, region selection, countdown, screenshot, rename, delete, verify, encoder test, tray and single instance were operated in the running application.
+
+## Virtual camera (version 1.1.0)
+
+- **Browser:** Microsoft Edge listed the camera and opened it at 1920 × 1080 with 30 and 60 FPS, 1280 × 720, 640 × 480 and 640 × 360. It received 30.0 to 30.1 and 60.3 pictures per second. Eight test colors arrived within 1 of 255.
+- **Other programs:** a 64-bit and a 32-bit DirectShow program received NV12, YUY2, I420 and RGB pictures at 30 and 60 FPS, with gaps of at most 18 ms at 60 FPS.
+- **While recording:** with the window hidden in the tray, a recording was started, paused, resumed and stopped while a program watched. The picture never stood still for more than 0.4 s, and the recording lost no frame.
+- **Load:** 0.3 % CPU and 75 MB of memory in PixelCapture while delivering 1080p at 60 FPS.
+- **Setup:** installing without administrator rights, updating while a program had the camera open, and uninstalling worked.
+- **Not tested:** Firefox, Discord, Zoom, Teams and other programs by name.
 
 ## Not tested
 

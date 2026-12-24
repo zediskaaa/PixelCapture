@@ -87,6 +87,7 @@ MainWindow::MainWindow(AppSettings& settings) : settings_(settings), controller_
     buildTray();
     connect(&controller_, &Controller::stateChanged, this, &MainWindow::onStateChanged);
     connect(&controller_, &Controller::message, this, &MainWindow::onMessage);
+    connect(&controller_, &Controller::cameraChanged, this, &MainWindow::onStateChanged);
     connect(&controller_, &Controller::countdownTick, this, [this](int n) {
         countdown_.showNumber(n, targetRect());
     });
@@ -122,6 +123,7 @@ MainWindow::MainWindow(AppSettings& settings) : settings_(settings), controller_
                                                 : tr("%1 recordings were interrupted. The parts already written to disk can be repaired.").arg(list.size()),
                                tr("Repair"), [this, list] { controller_.recover(list); });
     });
+    connect(recorder_, &RecorderPage::screenshotRequested, this, &MainWindow::takeScreenshot);
     connect(recorder_, &RecorderPage::selectingRegion, this, [this](bool active) {
         if (active) {
             hide();
@@ -160,7 +162,8 @@ void MainWindow::buildTray() {
     trayMenu_ = new QMenu(this);
     trayRecord_ = trayMenu_->addAction(tr("Start recording"), &controller_, &Controller::toggleRecording);
     trayPause_ = trayMenu_->addAction(tr("Pause"), &controller_, &Controller::togglePause);
-    trayShot_ = trayMenu_->addAction(tr("Take screenshot"), &controller_, &Controller::takeScreenshot);
+    trayShot_ = trayMenu_->addAction(tr("Take screenshot"), this, &MainWindow::takeScreenshot);
+    trayCamera_ = trayMenu_->addAction(tr("Turn on virtual camera"), this, [this] { controller_.setCameraOn(!controller_.cameraOn()); });
     trayMenu_->addSeparator();
     trayMenu_->addAction(tr("Open PixelCapture"), this, &MainWindow::bringToFront);
     trayMenu_->addAction(tr("Quit"), this, &MainWindow::quit);
@@ -186,7 +189,7 @@ void MainWindow::registerHotkeys() {
     Shortcuts s;
     s.record = add(1, settings_.hotkeyRecord, [this] { controller_.toggleRecording(); });
     s.pause = add(2, settings_.hotkeyPause, [this] { controller_.togglePause(); });
-    s.screenshot = add(3, settings_.hotkeyScreenshot, [this] { controller_.takeScreenshot(); });
+    s.screenshot = add(3, settings_.hotkeyScreenshot, [this] { takeScreenshot(); });
     s.mute = add(4, settings_.hotkeyMute, [this] { controller_.toggleMute(AudioKind::Microphone); });
     settingsPage_->setHotkeyConflicts(conflicts);
     recorder_->setShortcuts(s);
@@ -199,14 +202,33 @@ void MainWindow::registerHotkeys() {
 bool MainWindow::eventFilter(QObject* object, QEvent* e) {
     if (e->type() == QEvent::Show && object->isWidgetType()) {
         auto* w = static_cast<QWidget*>(object);
-        if (w->isWindow()) excludeFromCapture(w, settings_.excludeOwnWindows);
+        if (w->isWindow()) excludeFromCapture(w, hidesFromCapture());
     }
     return QMainWindow::eventFilter(object, e);
 }
 
+// Hidden windows are black in everybody's screenshots, so this only lasts as long as needed.
+bool MainWindow::hidesFromCapture() const { return settings_.excludeOwnWindows && (controller_.state() != State::Idle || controller_.cameraOn() || hideForScreenshot_); }
+
 void MainWindow::applyCaptureExclusion() {
-    excludeFromCapture(this, settings_.excludeOwnWindows);
-    if (toolbar_.isVisible()) excludeFromCapture(&toolbar_, settings_.excludeOwnWindows);
+    const bool hide = hidesFromCapture();
+    for (QWidget* w : QApplication::topLevelWidgets())
+        if (w->isVisible()) excludeFromCapture(w, hide);
+}
+
+void MainWindow::takeScreenshot() {
+    if (hidesFromCapture() || !settings_.excludeOwnWindows) {
+        controller_.takeScreenshot();
+        return;
+    }
+    hideForScreenshot_ = true;
+    applyCaptureExclusion();
+    // The desktop has to be drawn once more without this window.
+    QTimer::singleShot(150, &controller_, &Controller::takeScreenshot);
+    QTimer::singleShot(1000, this, [this] {
+        hideForScreenshot_ = false;
+        applyCaptureExclusion();
+    });
 }
 
 QRect MainWindow::targetRect() const {
@@ -227,8 +249,11 @@ QRect MainWindow::targetRect() const {
 void MainWindow::onStateChanged() {
     const auto s = controller_.state();
     const bool active = controller_.isActive();
+    applyCaptureExclusion();
+    trayCamera_->setText(controller_.cameraOn() ? tr("Turn off virtual camera") : tr("Turn on virtual camera"));
+    trayCamera_->setEnabled(s != State::Starting && s != State::Finishing);
     tray_.setIcon(trayIcon(s));
-    tray_.setToolTip(s == State::Recording ? tr("PixelCapture is recording") : s == State::Paused ? tr("PixelCapture is paused") : QStringLiteral("PixelCapture"));
+    tray_.setToolTip(s == State::Recording ? tr("PixelCapture is recording") : s == State::Paused ? tr("PixelCapture is paused") : controller_.cameraOn() ? tr("PixelCapture: virtual camera is on") : QStringLiteral("PixelCapture"));
     trayRecord_->setText(active ? tr("Stop recording") : s == State::Countdown ? tr("Cancel countdown") : tr("Start recording"));
     trayRecord_->setEnabled(s != State::Starting && s != State::Finishing);
     trayPause_->setEnabled(active);
@@ -323,7 +348,7 @@ void MainWindow::closeEvent(QCloseEvent* e) {
         return;
     }
     e->ignore();
-    if (settings_.closeToTray || controller_.state() != State::Idle) {
+    if (settings_.closeToTray || controller_.state() != State::Idle || controller_.cameraOn()) {
         hide();
         if (!trayHintShown_) {
             trayHintShown_ = true;

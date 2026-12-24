@@ -3,8 +3,8 @@
 1 ICON "../../resources/pixelcapture.ico"
 
 1 VERSIONINFO
-FILEVERSION 1,0,5,0
-PRODUCTVERSION 1,0,5,0
+FILEVERSION 1,1,0,0
+PRODUCTVERSION 1,1,0,0
 FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
 FILEOS VOS_NT_WINDOWS32
 FILETYPE VFT_APP
@@ -15,12 +15,12 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "PixelCapture"
             VALUE "FileDescription", "PixelCapture"
-            VALUE "FileVersion", "1.0.5"
+            VALUE "FileVersion", "1.1.0"
             VALUE "InternalName", "PixelCapture"
             VALUE "LegalCopyright", "GPL-3.0-or-later"
             VALUE "OriginalFilename", "PixelCapture.exe"
             VALUE "ProductName", "PixelCapture"
-            VALUE "ProductVersion", "1.0.5"
+            VALUE "ProductVersion", "1.1.0"
         END
     END
     BLOCK "VarFileInfo"

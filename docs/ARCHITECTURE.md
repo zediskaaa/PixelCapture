@@ -43,6 +43,12 @@ Conversion to BT.709 limited range happens in a shader with explicit rounding. F
 
 AMF and NVENC receive the Direct3D texture directly. Quick Sync and CPU encoders get the frame through system memory.
 
+## Virtual camera
+
+`src/camera` is a DirectShow source filter, built as a 64-bit and a 32-bit DLL without dependencies, because it is loaded into the browser or program that opens the camera. The capture thread draws the finished picture a second time at 1920 × 1080, converts it to NV12 on the GPU and copies it into shared memory with three slots. The filter takes the newest complete slot at the rate its program asked for and scales it on the CPU. Readers leave a time stamp, so PixelCapture delivers 30 or 60 pictures per second only while somebody watches and 5 otherwise. Without a sign of life from PixelCapture for two seconds, the filter shows a notice.
+
+Setup runs `PixelCapture.exe --install-camera`, which registers both DLLs for the current user. The DLLs have their own version number in `CameraFilter.rc`. Setup replaces them only when that number changes, because running programs may have them loaded. Change it together with the DLLs, and change the name in `CameraShare.h` when the shared layout changes.
+
 ## Files
 
 Recording always goes to MKV, which stays readable up to the last written cluster. A small journal file next to the settings notes every running recording. If PixelCapture finds a journal at startup whose recording did not finish, it offers to rebuild the file. MP4 and MOV are created by copying the packets afterwards; the MKV is deleted only after the new file has been checked. Existing files are never replaced.

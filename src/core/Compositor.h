@@ -60,6 +60,7 @@ public:
     // Tightly packed BGRA copy of the canvas.
     std::vector<uint8_t> snapshot();
     ID3D11Texture2D* canvas() const { return canvas_.Get(); }
+    ID3D11ShaderResourceView* canvasView() const { return canvasSrv_.Get(); }
 
 private:
     struct Constants {

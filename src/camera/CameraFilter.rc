@@ -1,0 +1,26 @@
+#include <winver.h>
+
+// Has its own version: Setup leaves the file alone while programs that are open still use it,
+// unless this number changes.
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION 1,0,0,0
+PRODUCTVERSION 1,0,0,0
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_DLL
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "FileDescription", "PixelCapture Virtual Camera"
+            VALUE "FileVersion", "1.0.0.0"
+            VALUE "ProductName", "PixelCapture"
+            VALUE "ProductVersion", "1.0.0.0"
+            VALUE "LegalCopyright", "PixelCapture contributors, GPL-3.0-or-later"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1200
+    END
+END

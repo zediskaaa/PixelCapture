@@ -18,6 +18,7 @@ public:
     void setShortcuts(const Shortcuts& s);
 
 Q_SIGNALS:
+    void screenshotRequested();
     // The main window hides itself while the user picks a region.
     void selectingRegion(bool active);
 
@@ -28,6 +29,8 @@ private:
     QWidget* buildSourceBar();
     QWidget* buildTransport();
     QWidget* buildStats();
+    QWidget* buildCameraBar();
+    void updateCamera();
     QWidget* buildPanel();
     QWidget* buildVideoGroup();
     QWidget* buildAudioGroup();
@@ -55,7 +58,10 @@ private:
     QToolButton* refreshSources_;
 
     RecordButton* record_;
-    QToolButton *pause_, *screenshot_, *mute_[2];
+    QToolButton *pause_, *screenshot_, *camera_, *mute_[2];
+    QWidget* cameraBar_;
+    QLabel *cameraDot_, *cameraText_;
+    QTimer cameraTimer_;
     QLabel *clock_, *summary_, *keysHint_;
     QLabel* notRecorded_[2];
     Shortcuts keys_;

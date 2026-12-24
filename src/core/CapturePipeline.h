@@ -3,6 +3,7 @@
 #include "Compositor.h"
 #include "SessionClock.h"
 #include "VideoEncoder.h"
+#include "VirtualCamera.h"
 #include "Webcam.h"
 
 #include <atomic>
@@ -80,6 +81,8 @@ public:
     void stop(Ticks finalMedia = 0);
 
     void setOptions(const LiveOptions& options);
+    // Starts or stops (null) sending pictures to the virtual camera. Works at any time.
+    void setCamera(std::shared_ptr<CameraFeed> feed);
     using ScreenshotDone = std::function<void(const std::filesystem::path&, const std::string& error)>;
     void requestScreenshot(std::filesystem::path file, ScreenshotDone done);
 
@@ -96,6 +99,8 @@ private:
     void enqueue(FramePtr frame);
     void drainReadback();
     void presentPreview(bool changed);
+    std::shared_ptr<CameraFeed> camera();
+    void feedCamera(bool changed);
     void takeScreenshot();
     void fail(const std::string& message);
 
@@ -133,6 +138,13 @@ private:
     Ticks nextPreview_ = 0;
     Ticks previewRetry_ = 0;
     bool previewStale_ = true;
+
+    // Virtual camera
+    std::shared_ptr<CameraFeed> camera_;  // guarded by optionsMutex_
+    std::shared_ptr<CameraFeed> cameraShown_;
+    std::unique_ptr<Compositor> cameraCompositor_;
+    Ticks nextCamera_ = 0;
+    bool cameraStale_ = true;
 
     std::mutex screenshotMutex_;
     std::filesystem::path screenshotFile_;

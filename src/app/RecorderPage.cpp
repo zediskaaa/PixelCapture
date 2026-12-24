@@ -52,6 +52,7 @@ RecorderPage::RecorderPage(Controller& controller, QWidget* parent) : QWidget(pa
     main->addWidget(preview_, 1);
     stats_ = buildStats();
     main->addWidget(stats_);
+    main->addWidget(cameraBar_ = buildCameraBar());
     main->addWidget(buildTransport());
     root->addLayout(main, 1);
     root->addWidget(buildPanel());
@@ -230,6 +231,9 @@ QWidget* RecorderPage::buildTransport() {
     layout->addWidget(record_);
     layout->addWidget(pause_);
     layout->addWidget(screenshot_);
+    camera_ = makeButton(Glyph::Webcam, tr("Turn on virtual camera"), "round", 16, bar);
+    layout->addWidget(camera_);
+    connect(camera_, &QToolButton::clicked, this, [this] { controller_.setCameraOn(!controller_.cameraOn()); });
 
     auto* text = new QVBoxLayout;
     text->setSpacing(0);
@@ -276,8 +280,45 @@ QWidget* RecorderPage::buildTransport() {
     layout->addLayout(meters);
     connect(record_, &QAbstractButton::clicked, &controller_, &Controller::toggleRecording);
     connect(pause_, &QToolButton::clicked, &controller_, &Controller::togglePause);
-    connect(screenshot_, &QToolButton::clicked, &controller_, &Controller::takeScreenshot);
+    connect(screenshot_, &QToolButton::clicked, this, &RecorderPage::screenshotRequested);
     return bar;
+}
+
+// Says that the screen is being shared with other programs, for as long as it is.
+QWidget* RecorderPage::buildCameraBar() {
+    auto* bar = new QFrame(this);
+    bar->setObjectName(QStringLiteral("cameraBar"));
+    auto* layout = new QHBoxLayout(bar);
+    layout->setContentsMargins(12, 6, 6, 6);
+    layout->setSpacing(10);
+    cameraDot_ = new QLabel(bar);
+    cameraDot_->setFixedSize(8, 8);
+    layout->addWidget(cameraDot_);
+    cameraText_ = new QLabel(bar);
+    cameraText_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    layout->addWidget(cameraText_, 1);
+    auto* off = new QPushButton(tr("Turn off"), bar);
+    layout->addWidget(off);
+    connect(off, &QPushButton::clicked, this, [this] { controller_.setCameraOn(false); });
+    cameraTimer_.setInterval(500);
+    connect(&cameraTimer_, &QTimer::timeout, this, &RecorderPage::updateCamera);
+    connect(&controller_, &Controller::cameraChanged, this, &RecorderPage::updateCamera);
+    bar->hide();
+    return bar;
+}
+
+void RecorderPage::updateCamera() {
+    const bool on = controller_.cameraOn(), used = controller_.cameraInUse();
+    on ? cameraTimer_.start() : cameraTimer_.stop();
+    cameraBar_->setVisible(on);
+    camera_->setIcon(theme::icon(Glyph::Webcam, on ? theme::kAccent : theme::kText));
+    const auto tip = on ? tr("Turn off virtual camera") : tr("Turn on virtual camera");
+    camera_->setToolTip(tip);
+    camera_->setAccessibleName(tip);
+    if (!on) return;
+    cameraDot_->setStyleSheet(QStringLiteral("border-radius: 4px; background: %1;").arg((used ? theme::kGood : theme::kMuted).name()));
+    cameraText_->setText(used ? tr("Virtual camera is on and in use by another program")
+                              : tr("Virtual camera is on. Choose “PixelCapture Virtual Camera” in your browser or app."));
 }
 
 QWidget* RecorderPage::buildStats() {

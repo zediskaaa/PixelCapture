@@ -1,4 +1,5 @@
 #include "TestKit.h"
+#include "../src/camera/CameraPicture.h"
 
 #include "AudioEngine.h"
 #include "AudioTimeline.h"
@@ -689,6 +690,41 @@ TEST(system_statistics_are_measured) {
     CHECK_NEAR(sample.cpuPercent, 100.0 / info.dwNumberOfProcessors, 60.0 / info.dwNumberOfProcessors);
     CHECK(sample.privateBytes > (1u << 20));
     CHECK(freeDiskSpace(tempDir() / L"not" / L"yet" / L"there") > 0);
+}
+
+// ---------------------------------------------------------------- virtual camera
+
+TEST(camera_scaling_keeps_brightness_and_edges) {
+    // Two halves of 40 and 200: every size has to keep the edge in the middle and the levels exact.
+    constexpr int w = 192, h = 108;
+    std::vector<uint8_t> in(size_t(w) * h * 2);
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) in[size_t(y * w + x) * 2] = x < w / 2 ? 40 : 200, in[size_t(y * w + x) * 2 + 1] = uint8_t(255 - y);
+    for (const auto& [tw, th] : std::vector<std::pair<int, int>>{{192, 108}, {128, 72}, {96, 54}, {64, 36}, {300, 200}}) {
+        const int stride = tw * 2 + 6;
+        std::vector<uint8_t> out(size_t(stride) * th, 7);
+        camera::resample(in.data(), w, h, out.data(), tw, th, stride, 2);
+        for (int y = 0; y < th; ++y) {
+            const uint8_t* row = out.data() + size_t(y) * stride;
+            CHECK(row[0] == 40 && row[(tw / 2 - 2) * 2] == 40 && row[(tw / 2 + 2) * 2] == 200 && row[(tw - 1) * 2] == 200);
+            CHECK_NEAR(row[1], 255 - ((y + 0.5) * h / th - 0.5), 1);
+            CHECK(row[tw * 2] == 7);  // nothing written beyond the row
+        }
+    }
+}
+
+TEST(camera_matrix_conversion_matches_reference_colours) {
+    // Pure red, green, blue and white in limited range, BT.709 and BT.601.
+    const int from[][3] = {{63, 102, 240}, {173, 42, 26}, {32, 240, 118}, {235, 128, 128}};
+    const int to[][3] = {{81, 90, 240}, {145, 54, 34}, {41, 240, 110}, {235, 128, 128}};
+    for (int i = 0; i < 4; ++i) {
+        std::vector<uint8_t> luma(16, uint8_t(from[i][0])), chroma;
+        for (int k = 0; k < 4; ++k) chroma.push_back(uint8_t(from[i][1])), chroma.push_back(uint8_t(from[i][2]));
+        camera::convertToBt601(luma.data(), chroma.data(), 4, 4);
+        CHECK_NEAR(luma[5], to[i][0], 1);
+        CHECK_NEAR(chroma[2], to[i][1], 1);
+        CHECK_NEAR(chroma[3], to[i][2], 1);
+    }
 }
 
 int main(int argc, char** argv) {

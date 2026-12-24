@@ -1,6 +1,6 @@
 ; Built by scripts\package.ps1, which fills dist\PixelCapture first.
 #ifndef AppVersion
-  #define AppVersion "1.0.5"
+  #define AppVersion "1.1.0"
 #endif
 
 [Setup]
@@ -41,11 +41,17 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Type: files; Name: "{app}\*.dll"
 
 [Files]
-Source: "..\dist\PixelCapture\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\dist\PixelCapture\*"; DestDir: "{app}"; Excludes: "\camera\*"; Flags: ignoreversion recursesubdirs createallsubdirs
+; Browsers may have these loaded. They are only replaced when their own version changes.
+Source: "..\dist\PixelCapture\camera\*"; DestDir: "{app}\camera"; Flags: uninsrestartdelete
 
 [Icons]
 Name: "{autoprograms}\PixelCapture"; Filename: "{app}\PixelCapture.exe"
 Name: "{autodesktop}\PixelCapture"; Filename: "{app}\PixelCapture.exe"; Tasks: desktopicon
 
 [Run]
+Filename: "{app}\PixelCapture.exe"; Parameters: "--install-camera"; StatusMsg: "Setting up the virtual camera..."; Flags: runhidden
 Filename: "{app}\PixelCapture.exe"; Description: "{cm:LaunchProgram,PixelCapture}"; Flags: nowait postinstall skipifsilent
+
+[UninstallRun]
+Filename: "{app}\PixelCapture.exe"; Parameters: "--remove-camera"; Flags: runhidden; RunOnceId: "RemoveCamera"

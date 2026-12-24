@@ -15,7 +15,7 @@
 scripts\setup.ps1          # vcpkg, Qt and FFmpeg; 15 to 60 minutes the first time
 scripts\build.ps1          # build\release\bin\PixelCapture.exe
 scripts\build.ps1 -Test    # also runs the unit tests
-scripts\package.ps1        # dist\PixelCapture (portable) and dist\PixelCapture-1.0.5-setup.exe
+scripts\package.ps1        # dist\PixelCapture (portable) and dist\PixelCapture-1.1.0-setup.exe
 ```
 
 If PowerShell blocks the scripts, start them with `powershell -ExecutionPolicy Bypass -File scripts\build.ps1`.
@@ -41,6 +41,7 @@ Change it in `CMakeLists.txt` and `vcpkg.json`. The installer reads it from `vcp
 | `src/core` | Recording engine, no Qt |
 | `src/shaders` | Direct3D shaders for scaling, color conversion and overlays |
 | `src/app` | Desktop interface |
+| `src/camera` | Virtual camera that other programs load, 64-bit and 32-bit |
 | `src/cli` | `pixelcapture-cli`, the same engine for scripts and tests |
 | `tests` | Unit tests and live recording tests |
 | `scripts`, `installer` | Setup, build and packaging |

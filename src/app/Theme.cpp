@@ -38,6 +38,7 @@ QWidget { color: #ECEAF3; }
 QMainWindow, QDialog, #page { background: #100F14; }
 QToolTip { background: #23212B; color: #ECEAF3; border: 1px solid #3A3646; padding: 5px 7px; }
 
+#cameraBar { background: #1D1B26; border: 1px solid #3A3550; border-radius: 8px; }
 #rail { background: #18171E; border-right: 1px solid #26242E; }
 #rail QToolButton { border: none; border-radius: 8px; color: #A39FB2; padding: 8px 2px 6px 2px; font-size: 11px; }
 #rail QToolButton:hover { background: #211F29; color: #ECEAF3; }
