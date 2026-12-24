@@ -34,6 +34,7 @@ private:
     bool hidesFromCapture() const;
     void takeScreenshot();
     void stayBehindOtherPrograms();
+    void showOverlays();
     void updateVisibility();
     void onStateChanged();
     void onMessage(int level, const QString& text);
@@ -61,6 +62,8 @@ private:
     bool quitting_ = false;
     bool minimisedByUs_ = false;
     bool stayBehind_ = false;  // the program in front keeps the focus when this start or stop is done
+    bool overlaysWaiting_ = false;  // the toolbar and the frame are still to be shown
+    QString waitingNotice_;
     bool hideForScreenshot_ = false;
     bool trayHintShown_ = false;
     QString lastRecording_;

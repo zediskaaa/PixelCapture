@@ -1,6 +1,6 @@
 ; Built by scripts\package.ps1, which fills dist\PixelCapture first.
 #ifndef AppVersion
-  #define AppVersion "1.3.1"
+  #define AppVersion "1.3.2"
 #endif
 #define OldCamera "{{6E2B0B53-3C0E-4B0E-9F0B-5C7A3D1E8A41}"
 #define VideoDevices "{{860BB310-5D01-11D0-BD3B-00A0C911CE86}"

@@ -12,6 +12,10 @@
 // with per-pixel transparency, so anything that must stay out of recordings has to be opaque.
 bool excludeFromCapture(QWidget* window, bool exclude);
 
+// Whether another program, such as a game, fills its whole display. A window that appears on top
+// of it can end its full-screen mode, even if that window never takes the focus.
+bool fullScreenProgramInFront();
+
 // Opaque borderless window whose rounded corners are cut out of its shape.
 class SolidOverlay : public QWidget {
 public:

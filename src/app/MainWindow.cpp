@@ -88,7 +88,7 @@ MainWindow::MainWindow(AppSettings& settings) : settings_(settings), controller_
     connect(&controller_, &Controller::stateChanged, this, &MainWindow::onStateChanged);
     connect(&controller_, &Controller::message, this, &MainWindow::onMessage);
     connect(&controller_, &Controller::countdownTick, this, [this](int n) {
-        countdown_.showNumber(n, targetRect());
+        countdown_.showNumber(fullScreenProgramInFront() ? 0 : n, targetRect());
     });
     connect(&controller_, &Controller::recordingFinished, this, [this](const QString& path, const pc::MediaInfo& info, const QString& summary, const QString& notice) {
         lastRecording_ = path;
@@ -139,6 +139,7 @@ MainWindow::MainWindow(AppSettings& settings) : settings_(settings), controller_
     connect(settingsPage_, &SettingsPage::windowOptionsChanged, this, &MainWindow::applyCaptureExclusion);
     limitTimer_.setInterval(200);
     connect(&limitTimer_, &QTimer::timeout, this, [this] {
+        showOverlays();
         if (settings_.limitMinutes > 0 && controller_.isActive() && controller_.seconds() >= settings_.limitMinutes * 60) {
             onMessage(0, tr("The time limit of %1 minutes was reached.").arg(settings_.limitMinutes));
             stayBehindOtherPrograms();
@@ -281,13 +282,14 @@ void MainWindow::onStateChanged() {
         else ShowWindow(reinterpret_cast<HWND>(winId()), SW_SHOWMINNOACTIVE);
     }
     if (active) {
-        if (settings_.showToolbar && !toolbar_.isVisible()) toolbar_.showAtSavedPosition();
-        if (settings_.recording.target.kind == SourceKind::Region) {
-            if (!frame_.isVisible()) frame_.surround(targetRect());
-            frame_.setPaused(s == State::Paused);
-        }
+        if (!limitTimer_.isActive() && fullScreenProgramInFront()) logInfo("The toolbar waits until the full-screen program is left");
+        overlaysWaiting_ = true;
+        showOverlays();
+        frame_.setPaused(s == State::Paused);
         limitTimer_.start();
     } else {
+        overlaysWaiting_ = false;
+        waitingNotice_.clear();
         toolbar_.hide();
         frame_.hide();
         limitTimer_.stop();
@@ -299,14 +301,28 @@ void MainWindow::onStateChanged() {
     if (s == State::Recording || s == State::Idle) stayBehind_ = false;
 }
 
+// Nothing may appear on top of a full-screen game, so this is repeated until the user leaves it.
+void MainWindow::showOverlays() {
+    if ((!overlaysWaiting_ && waitingNotice_.isEmpty()) || fullScreenProgramInFront()) return;
+    if (std::exchange(overlaysWaiting_, false)) {
+        if (settings_.showToolbar && !toolbar_.isVisible()) toolbar_.showAtSavedPosition();
+        if (settings_.recording.target.kind == SourceKind::Region && !frame_.isVisible()) frame_.surround(targetRect());
+    }
+    if (!waitingNotice_.isEmpty()) notice_.present(std::exchange(waitingNotice_, {}));
+}
+
 void MainWindow::onMessage(int level, const QString& text) {
     const auto l = Banner::Level(level);
     if (pages_->currentWidget() == recordings_) recordings_->showMessage(l, text);
     else recorder_->showMessage(l, text);
     if (level == 0 || (isVisible() && !isMinimized())) return;
     const bool recording = controller_.isActive() || controller_.state() == State::Starting;
-    if (recording && settings_.excludeOwnWindows && windowsBuild() >= 19041) notice_.present(text);
-    else tray_.showMessage(QStringLiteral("PixelCapture"), text, level == 2 ? QSystemTrayIcon::Critical : QSystemTrayIcon::Warning, 8000);
+    if (recording && settings_.excludeOwnWindows && windowsBuild() >= 19041) {
+        waitingNotice_ = text;
+        showOverlays();
+    } else {
+        tray_.showMessage(QStringLiteral("PixelCapture"), text, level == 2 ? QSystemTrayIcon::Critical : QSystemTrayIcon::Warning, 8000);
+    }
 }
 
 void MainWindow::updateVisibility() {

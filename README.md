@@ -17,7 +17,7 @@ A native screen recorder for Windows 10 and 11 that puts sharp text and even fra
 
 ## Install
 
-Run `PixelCapture-1.3.1-setup.exe`. It does not need administrator rights and brings everything it needs. The installer is not code-signed, so Windows SmartScreen may show a warning.
+Run `PixelCapture-1.3.2-setup.exe`. It does not need administrator rights and brings everything it needs. The installer is not code-signed, so Windows SmartScreen may show a warning.
 
 Requirements: Windows 10 version 1903 or newer, 64-bit, and a graphics card with Direct3D 11.
 
@@ -30,7 +30,7 @@ Requirements: Windows 10 version 1903 or newer, 64-bit, and a graphics card with
 | Take screenshot | Ctrl+Shift+F11 |
 | Mute or unmute microphone | Ctrl+Shift+F12 |
 
-They work while other programs are in front, and that program keeps the focus, so a full-screen game stays open. You can change them in Settings.
+They work while other programs are in front, and that program keeps the focus, so a full-screen game stays open. The floating toolbar and warnings wait until you leave the game. You can change the shortcuts in Settings.
 
 ## Sound
 

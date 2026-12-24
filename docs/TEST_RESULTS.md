@@ -134,11 +134,20 @@ Up to version 1.1.0, choosing a minimised window gave a black preview, and a tin
 
 `live_tests window` now uses an ordinary window with stripes one pixel wide. It opens a minimised window, resizes it, minimises it and opens it again, also in the middle of a recording. The preview had the exact size of the window each time, opening it did not take the focus, and all 400 stripes checked stayed sharp in the default and the lossless recording.
 
-## Shortcuts while another program is in front (version 1.3.1)
+## Shortcuts in a full-screen game (version 1.3.2)
 
-Up to version 1.3.0, starting or stopping with a shortcut could throw the user out of a full-screen game. When a recording started, minimising PixelCapture's window also activated the next window. When it stopped, PixelCapture came to the front.
+Up to version 1.3.0, starting a recording with a shortcut threw the user out of a full-screen game. A small Direct3D 11 program in exclusive full screen stood in for the game, and the shortcut was sent as key presses:
 
-Both versions ran on a separate, invisible desktop with another window active, and the shortcut message was sent to them directly. Version 1.3.0 took the activation 0.8 s after the stop. Version 1.3.1 stayed minimised, with **Show the recording when it is finished** on and off. The effect of the start did not show on that desktop: there, 1.3.0 did not take the activation at the start either. The change was not tested with a real full-screen game.
+| Version | Full screen after the start |
+| --- | --- |
+| 1.3.0 | lost |
+| 1.3.0, floating toolbar off | lost: minimising PixelCapture took the activation from the game |
+| 1.3.0, minimising off | lost: the floating toolbar appeared on top of the game |
+| 1.3.2 | kept, also after the stop |
+
+Version 1.3.1 corrected the first cause only. Since 1.3.2 the toolbar, the region frame, the countdown and warnings stay hidden while a full-screen program is in front. When the test program was left during a recording, the toolbar appeared within 0.1 s, and going back to full screen worked with the toolbar open.
+
+After a stop with a shortcut, PixelCapture stays minimised. A click on Stop in the toolbar still brings it to the front. Actual games were not part of this test.
 
 ## Not tested
 

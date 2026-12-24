@@ -13,6 +13,8 @@
 
 #include <cmath>
 
+#include <shellapi.h>
+
 using theme::Glyph;
 
 bool excludeFromCapture(QWidget* window, bool exclude) {
@@ -21,6 +23,23 @@ bool excludeFromCapture(QWidget* window, bool exclude) {
     const DWORD wanted = exclude && pc::windowsBuild() >= 19041 ? WDA_EXCLUDEFROMCAPTURE : WDA_NONE;
     DWORD actual = WDA_NONE;
     return SetWindowDisplayAffinity(handle, wanted) && GetWindowDisplayAffinity(handle, &actual) && (actual != WDA_NONE) == exclude;
+}
+
+bool fullScreenProgramInFront() {
+    const HWND window = GetForegroundWindow();
+    DWORD process = 0;
+    if (!window || !GetWindowThreadProcessId(window, &process) || process == GetCurrentProcessId()) return false;
+    QUERY_USER_NOTIFICATION_STATE state{};
+    if (SUCCEEDED(SHQueryUserNotificationState(&state)) && state == QUNS_RUNNING_D3D_FULL_SCREEN) return true;
+    wchar_t name[16]{};
+    GetClassNameW(window, name, int(std::size(name)));
+    if (!wcscmp(name, L"Progman") || !wcscmp(name, L"WorkerW")) return false;  // the desktop itself
+    if ((GetWindowLongW(window, GWL_STYLE) & WS_CAPTION) == WS_CAPTION) return false;  // maximised at most
+    MONITORINFO monitor{sizeof monitor};
+    RECT r{};
+    if (!GetWindowRect(window, &r) || !GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &monitor)) return false;
+    const RECT& m = monitor.rcMonitor;
+    return r.left <= m.left && r.top <= m.top && r.right >= m.right && r.bottom >= m.bottom;
 }
 
 namespace {
