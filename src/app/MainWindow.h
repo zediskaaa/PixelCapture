@@ -33,6 +33,7 @@ private:
     void applyCaptureExclusion();
     bool hidesFromCapture() const;
     void takeScreenshot();
+    void stayBehindOtherPrograms();
     void updateVisibility();
     void onStateChanged();
     void onMessage(int level, const QString& text);
@@ -59,6 +60,7 @@ private:
     QTimer limitTimer_;
     bool quitting_ = false;
     bool minimisedByUs_ = false;
+    bool stayBehind_ = false;  // the program in front keeps the focus when this start or stop is done
     bool hideForScreenshot_ = false;
     bool trayHintShown_ = false;
     QString lastRecording_;

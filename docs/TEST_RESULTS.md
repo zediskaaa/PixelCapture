@@ -134,6 +134,12 @@ Up to version 1.1.0, choosing a minimised window gave a black preview, and a tin
 
 `live_tests window` now uses an ordinary window with stripes one pixel wide. It opens a minimised window, resizes it, minimises it and opens it again, also in the middle of a recording. The preview had the exact size of the window each time, opening it did not take the focus, and all 400 stripes checked stayed sharp in the default and the lossless recording.
 
+## Shortcuts while another program is in front (version 1.3.1)
+
+Up to version 1.3.0, starting or stopping with a shortcut could throw the user out of a full-screen game. When a recording started, minimising PixelCapture's window also activated the next window. When it stopped, PixelCapture came to the front.
+
+Both versions ran on a separate, invisible desktop with another window active, and the shortcut message was sent to them directly. Version 1.3.0 took the activation 0.8 s after the stop. Version 1.3.1 stayed minimised, with **Show the recording when it is finished** on and off. The effect of the start did not show on that desktop: there, 1.3.0 did not take the activation at the start either. The change was not tested with a real full-screen game.
+
 ## Not tested
 
 These parts are implemented, but this computer could not show that they work:

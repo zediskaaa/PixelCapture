@@ -100,15 +100,19 @@ MainWindow::MainWindow(AppSettings& settings) : settings_(settings), controller_
         auto text = tr("Saved %1  (%2)").arg(QFileInfo(path).fileName(), summary);
         if (!notice.isEmpty()) text += QLatin1Char('\n') + notice;
         const auto level = notice.isEmpty() ? Banner::Info : Banner::Warning;
-        if (settings_.showWhenFinished && !quitting_) {
-            minimisedByUs_ = false;
+        const bool open = settings_.showWhenFinished && !quitting_;
+        if (open) {
             show();
             recordings_->showMessage(level, text);
-            bringToFront();
-            return;
+            if (!stayBehind_) {
+                minimisedByUs_ = false;
+                bringToFront();
+                return;
+            }
+        } else {
+            recorder_->showMessage(level, text, tr("Show"), show);
         }
-        recorder_->showMessage(level, text, tr("Show"), show);
-        if (!isVisible()) tray_.showMessage(tr("Recording saved"), QFileInfo(path).fileName() + QLatin1Char('\n') + summary, QSystemTrayIcon::Information, 5000);
+        if (!isVisible() || (stayBehind_ && isMinimized())) tray_.showMessage(tr("Recording saved"), QFileInfo(path).fileName() + QLatin1Char('\n') + summary, QSystemTrayIcon::Information, 5000);
     });
     connect(&controller_, &Controller::screenshotSaved, this, [this](const QString& path) {
         if (controller_.isActive()) return;  // a notification would end up in the recording
@@ -137,6 +141,7 @@ MainWindow::MainWindow(AppSettings& settings) : settings_(settings), controller_
     connect(&limitTimer_, &QTimer::timeout, this, [this] {
         if (settings_.limitMinutes > 0 && controller_.isActive() && controller_.seconds() >= settings_.limitMinutes * 60) {
             onMessage(0, tr("The time limit of %1 minutes was reached.").arg(settings_.limitMinutes));
+            stayBehindOtherPrograms();
             controller_.stop();
         }
     });
@@ -185,7 +190,10 @@ void MainWindow::registerHotkeys() {
         return QString();
     };
     Shortcuts s;
-    s.record = add(1, settings_.hotkeyRecord, [this] { controller_.toggleRecording(); });
+    s.record = add(1, settings_.hotkeyRecord, [this] {
+        stayBehindOtherPrograms();
+        controller_.toggleRecording();
+    });
     s.pause = add(2, settings_.hotkeyPause, [this] { controller_.togglePause(); });
     s.screenshot = add(3, settings_.hotkeyScreenshot, [this] { takeScreenshot(); });
     s.mute = add(4, settings_.hotkeyMute, [this] { controller_.toggleMute(AudioKind::Microphone); });
@@ -212,6 +220,13 @@ void MainWindow::applyCaptureExclusion() {
     const bool hide = hidesFromCapture();
     for (QWidget* w : QApplication::topLevelWidgets())
         if (w->isVisible()) excludeFromCapture(w, hide);
+}
+
+// Called before a start or stop that was not clicked in this program. Taking the focus then would
+// throw the user out of a full-screen game.
+void MainWindow::stayBehindOtherPrograms() {
+    const auto s = controller_.state();
+    if (s != State::Starting && s != State::Finishing) stayBehind_ = !QApplication::activeWindow();
 }
 
 void MainWindow::takeScreenshot() {
@@ -261,7 +276,9 @@ void MainWindow::onStateChanged() {
     // Get out of the picture before the first frame, not after it.
     if ((s == State::Countdown || s == State::Starting) && settings_.minimizeOnRecord && isVisible() && !isMinimized()) {
         minimisedByUs_ = true;
-        showMinimized();
+        // showMinimized() also activates the next window, which ends the full-screen mode of a game.
+        if (isActiveWindow()) showMinimized();
+        else ShowWindow(reinterpret_cast<HWND>(winId()), SW_SHOWMINNOACTIVE);
     }
     if (active) {
         if (settings_.showToolbar && !toolbar_.isVisible()) toolbar_.showAtSavedPosition();
@@ -274,11 +291,12 @@ void MainWindow::onStateChanged() {
         toolbar_.hide();
         frame_.hide();
         limitTimer_.stop();
-        if (s == State::Idle && std::exchange(minimisedByUs_, false) && !quitting_) {
+        if (s == State::Idle && std::exchange(minimisedByUs_, false) && !quitting_ && !stayBehind_) {
             showNormal();
             raise();
         }
     }
+    if (s == State::Recording || s == State::Idle) stayBehind_ = false;
 }
 
 void MainWindow::onMessage(int level, const QString& text) {
