@@ -133,6 +133,67 @@ float4 PS_Webcam(VSOut i) : SV_Target {
     return float4(gTex.Sample(gLinear, uv).rgb * a, a);
 }
 
+// Camera picture from its brightness (gTex) and colour (gTex2) planes.
+// gParams: x = 1 for full range (0..255), y = 1 for BT.709 instead of BT.601
+float4 PS_CameraColor(VSOut i) : SV_Target {
+    float y = gTex.Load(int3(int2(i.pos.xy), 0)).r;
+    float2 uv = gTex2.SampleLevel(gLinear, i.uv, 0).rg - 128 / 255.0;
+    if (gParams.x < 0.5) {
+        y = (y - 16 / 255.0) * 255 / 219;
+        uv *= 255 / 224.0;
+    }
+    float3 rgb = gParams.y > 0.5 ? float3(y + 1.5748 * uv.y, y - 0.18732 * uv.x - 0.46812 * uv.y, y + 1.8556 * uv.x)
+                                 : float3(y + 1.402 * uv.y, y - 0.34414 * uv.x - 0.71414 * uv.y, y + 1.772 * uv.x);
+    return float4(saturate(rgb), 1);
+}
+
+// Camera pictures. gTex = new picture, gTex2 = cleaned previous one, gParams.x = 1 when that exists.
+// Grain changes from picture to picture around the same mean, movement changes the mean itself.
+float4 PS_CameraClean(VSOut i) : SV_Target {
+    static const float3 weights = float3(0.2126, 0.7152, 0.0722);
+    uint w, h;
+    gTex.GetDimensions(w, h);
+    int2 p = int2(i.pos.xy), last = int2(w, h) - 1;
+    float3 c = gTex.Load(int3(p, 0)).rgb;
+    if (gParams.x < 0.5) return float4(c, 1);
+    float mean = 0, spread = 0;
+    [unroll] for (int y = -1; y <= 1; ++y)
+        [unroll] for (int x = -1; x <= 1; ++x) {
+            int3 at = int3(clamp(p + int2(x, y), int2(0, 0), last), 0);
+            float d = dot(gTex.Load(at).rgb - gTex2.Load(at).rgb, weights);
+            mean += d;
+            spread += abs(d);
+        }
+    float moved = smoothstep(0.012, 0.045, max(abs(mean), spread * 0.45) / 9);
+    return float4(lerp(gTex2.Load(int3(p, 0)).rgb, c, lerp(0.3, 1, moved)), 1);
+}
+
+// gParams: x = strength of the edges, y = exponent for the brightness
+float4 PS_CameraLook(VSOut i) : SV_Target {
+    static const float3 weights = float3(0.2126, 0.7152, 0.0722);
+    static const float kernel[5] = {1, 4, 6, 4, 1};
+    uint w, h;
+    gTex.GetDimensions(w, h);
+    int2 p = int2(i.pos.xy), last = int2(w, h) - 1;
+    float3 c = gTex.Load(int3(p, 0)).rgb;
+    if (gParams.x > 0) {
+        float own = dot(c, weights), blur = 0, low = own, high = own;
+        [unroll] for (int y = -2; y <= 2; ++y)
+            [unroll] for (int x = -2; x <= 2; ++x) {
+                float l = dot(gTex.Load(int3(clamp(p + int2(x, y), int2(0, 0), last), 0)).rgb, weights);
+                blur += l * kernel[x + 2] * kernel[y + 2] / 256;
+                low = min(low, l);
+                high = max(high, l);
+            }
+        float detail = own - blur;
+        detail = sign(detail) * max(abs(detail) - 0.005, 0);  // leaves the last of the grain alone
+        // A little past the neighbourhood is crisp, more would draw halos.
+        float sharp = clamp(own + detail * gParams.x, low - 0.03, high + 0.03);
+        c = saturate(c + sharp - own);
+    }
+    return float4(pow(abs(c), gParams.y), 1);
+}
+
 // BT.709 limited range
 static const float3 kLuma = float3(0.2126, 0.7152, 0.0722);
 // Rounds explicitly: the hardware conversion to 8 bits may be off by more than half a step.

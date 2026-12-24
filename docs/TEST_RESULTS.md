@@ -20,7 +20,7 @@ Memory is the private memory of the process, which is stricter than the working 
 
 ## Automated tests
 
-36 unit tests pass in the release and debug builds. They cover the clock and pauses, audio gaps and drift, noise reduction, encoder options, color conversion, scaling, rotated displays, HDR mapping, pointer shapes, the webcam overlay, scaling and colors of the virtual camera, lossless encoding, conversion between containers, recovery of a truncated file, file naming and file verification.
+40 unit tests pass in the release and debug builds. They cover the clock and pauses, audio gaps and drift, noise reduction, encoder options, color conversion, scaling, rotated displays, HDR mapping, pointer shapes, the webcam overlay, camera modes and colors, the webcam filter, scaling and colors of the virtual camera, lossless encoding, conversion between containers, recovery of a truncated file, file naming and file verification.
 
 ## Capture accuracy
 
@@ -123,6 +123,23 @@ Up to version 1.1.0, choosing a minimised window gave a black preview, and a tin
 
 `live_tests window` now uses an ordinary window with stripes one pixel wide. It opens a minimised window, resizes it, minimises it and opens it again, also in the middle of a recording. The preview had the exact size of the window each time, opening it did not take the focus, and all 400 stripes checked stayed sharp in the default and the lossless recording.
 
+## Webcam (version 1.2.0)
+
+Measured with a "HD 2MP WEBCAM" in a dim room. Only numbers were kept, no pictures.
+
+| | Up to 1.1.1 | 1.2.0 |
+|---|---|---|
+| Camera mode | 1280 × 720 | 1920 × 1080 |
+| Pixels turned fully black by the color conversion | about 32 % | practically none |
+| CPU for a 1080p60 recording of the webcam | 4.2 % (with the old conversion) | 0.6 % |
+
+The camera uses the full brightness range, 0 to 255. The conversion that comes with Windows treated it as 16 to 235, which turned dark areas black. In a synthetic test, the filter at its default setting reduced grain from 3.2 to 1.9 levels and made a soft edge steeper, from 12 to 17 levels per pixel.
+
+- A webcam-only recording through the program had the size of the camera and no dropped frames. The clarity slider worked during the recording.
+- Another program received the webcam at 1920 × 1080 through the virtual camera.
+- The camera delivered about 24 different pictures per second instead of the 30 it announced, presumably because of the low light.
+- Reconnecting an unplugged camera was not tested with a real cable.
+
 ## Virtual camera (version 1.1.0)
 
 - **Browser:** Microsoft Edge listed the camera and opened it at 1920 × 1080 with 30 and 60 FPS, 1280 × 720, 640 × 480 and 640 × 360. It received 30.0 to 30.1 and 60.3 pictures per second. Eight test colors arrived within 1 of 255.
@@ -140,5 +157,5 @@ These parts are implemented, but this computer could not show that they work:
 - Several monitors, mixed scaling, rotated monitors and HDR displays (rotation and HDR color math are covered by unit tests only)
 - Windows 11
 - Native 1440p and 4K capture
-- A real webcam picture: the camera delivered only black frames, probably because of a closed cover. Opening it and placing the overlay worked.
+- Webcams other than the one above
 - Recordings longer than ten minutes

@@ -12,6 +12,7 @@
 #include "SessionClock.h"
 #include "SystemStats.h"
 #include "VideoEncoder.h"
+#include "Webcam.h"
 
 #include <algorithm>
 #include <fstream>
@@ -570,6 +571,124 @@ TEST(webcam_overlay_is_drawn_at_its_place) {
     CHECK((out.at(560, 45) & 0xFFFFFF) == 0x3080F0 && (out.at(481, 45) & 0xFFFFFF) == 0x3080F0 && (out.at(560, 88) & 0xFFFFFF) == 0x3080F0);
     CHECK((out.at(478, 45) & 0xFFFFFF) == 0x102030 && (out.at(560, 91) & 0xFFFFFF) == 0x102030);
     CHECK((out.at(639, 0) & 0xFFFFFF) == 0x102030);  // rounded corner
+}
+
+TEST(webcam_overlay_keeps_edges_sharp_when_it_shrinks) {
+    // A camera picture shown at a third of its size: one edge must not spread over several pixels.
+    Image camera{{1920, 1080}, std::vector<uint32_t>(1920 * 1080)};
+    for (int y = 0; y < 1080; ++y)
+        for (int x = 0; x < 1920; ++x) camera.px[size_t(y) * 1920 + x] = x < 960 ? 0xFF202020u : 0xFFE0E0E0u;
+    Image bg{{1920, 1080}, std::vector<uint32_t>(1920 * 1080, 0xFF000000u)};
+    const auto t = upload(bg), w = upload(camera);
+    Compositor c(gpu(), bg.size);
+    WebcamConfig config;
+    config.size = 0.31f;
+    config.x = config.y = 0;
+    c.drawSource(view(t.Get(), bg.size));
+    c.drawWebcam(w.Get(), camera.size, config);
+    const auto out = canvasOf(c);
+    int between = 0;
+    for (int x = 100; x < 500; ++x) between += (out.at(x, 100) & 0xFF) > 0x30 && (out.at(x, 100) & 0xFF) < 0xD0;
+    CHECK(between <= 2);
+    CHECK_NEAR(out.at(150, 100) & 0xFF, 0x20, 1);
+    CHECK_NEAR(out.at(450, 100) & 0xFF, 0xE0, 1);
+}
+
+TEST(webcam_mode_is_the_clearest_fluent_one) {
+    const std::vector<WebcamMode> modes{{{640, 480}, 30}, {{1920, 1080}, 30, true}, {{1920, 1080}, 5}, {{1280, 720}, 30}, {{1920, 1080}, 25}, {{1920, 1080}, 30}, {{3840, 2160}, 30}};
+    CHECK(bestWebcamMode(modes) == 5);
+    CHECK(bestWebcamMode({{{1280, 720}, 10}, {{640, 480}, 30}}) == 1);
+    CHECK(bestWebcamMode({}) == -1);
+}
+
+TEST(webcam_colours_follow_the_range_of_the_camera) {
+    const Size size{64, 32};
+    const auto colour = [&](int y, int u, int v, bool full, bool bt709) {
+        std::vector<uint8_t> luma(64 * 32, uint8_t(y)), chroma(64 * 16);
+        for (size_t i = 0; i < chroma.size(); i += 2) {
+            chroma[i] = uint8_t(u);
+            chroma[i + 1] = uint8_t(v);
+        }
+        const auto a = upload(luma.data(), size, DXGI_FORMAT_R8_UNORM, 1), b = upload(chroma.data(), {32, 16}, DXGI_FORMAT_R8G8_UNORM, 2);
+        WebcamFilter filter(gpu());
+        Compositor c(gpu(), size);
+        c.drawSource(view(filter.convert(a.Get(), b.Get(), size, full, bt709), size));
+        return canvasOf(c).at(20, 10) & 0xFFFFFF;
+    };
+    CHECK(colour(5, 128, 128, true, false) == 0x050505);  // dark detail stays
+    CHECK(colour(255, 128, 128, true, false) == 0xFFFFFF);
+    CHECK(colour(16, 128, 128, false, false) == 0x000000);
+    CHECK(colour(235, 128, 128, false, false) == 0xFFFFFF);
+    const auto alike = [](uint32_t a, uint32_t b) {
+        for (int s = 0; s < 24; s += 8)
+            if (std::abs(int(a >> s & 255) - int(b >> s & 255)) > 2) return false;
+        return true;
+    };
+    CHECK(alike(colour(76, 85, 255, true, false), 0xFF0000));   // pure red as JPEG stores it
+    CHECK(alike(colour(63, 102, 240, false, true), 0xFF0000));  // and as HD video does
+}
+
+TEST(webcam_filter_removes_grain_and_sharpens) {
+    // A soft edge under random grain, twelve pictures of it, then the edge moves.
+    const Size size{320, 180};
+    uint32_t seed = 1;
+    const auto picture = [&](int edge, int grain) {
+        Image i{size, std::vector<uint32_t>(size_t(size.width) * size.height)};
+        for (int y = 0; y < size.height; ++y)
+            for (int x = 0; x < size.width; ++x) {
+                const double soft = std::clamp((x - edge) / 8.0 + 0.5, 0.0, 1.0);
+                seed = seed * 1664525 + 1013904223;
+                const int v = std::clamp(int(80 + 90 * soft) + (grain ? int(seed >> 16) % (2 * grain + 1) - grain : 0), 0, 255);
+                i.px[size_t(y) * size.width + x] = 0xFF000000u | uint32_t(v * 0x010101);
+            }
+        return i;
+    };
+    const auto read = [&](ID3D11ShaderResourceView* v) {
+        Compositor c(gpu(), size);
+        c.drawSource(view(v, size));
+        return canvasOf(c);
+    };
+    const auto grainOf = [](const Image& i) {
+        double sum = 0, squares = 0;
+        int n = 0;
+        for (int y = 20; y < 160; ++y)
+            for (int x = 20; x < 100; ++x, ++n) {
+                const double v = i.at(x, y) & 0xFF;
+                sum += v;
+                squares += v * v;
+            }
+        return std::sqrt(std::max(squares / n - sum / n * sum / n, 0.0));
+    };
+    const auto steepest = [](const Image& i, int from, int to) {
+        int best = 0;
+        for (int x = from; x < to; ++x) best = std::max(best, int(i.at(x + 1, 90) & 0xFF) - int(i.at(x, 90) & 0xFF));
+        return best;
+    };
+    WebcamFilter filter(gpu());
+    Image in, out;
+    for (int n = 0; n < 12; ++n) {
+        in = picture(160, 5);
+        const auto t = upload(in);
+        out = read(filter.apply(t.Get(), size, 0.5f, 0));
+    }
+    printf("    grain %.2f -> %.2f\n", grainOf(in), grainOf(out));
+    CHECK(grainOf(out) < grainOf(in) * 0.7);
+
+    // Without grain: the edge is steeper, flat areas and their brightness stay.
+    for (int n = 0; n < 2; ++n) {
+        in = picture(200, 0);
+        const auto t = upload(in);
+        out = read(filter.apply(t.Get(), size, 0.5f, 0));
+    }
+    printf("    edge %d -> %d per pixel\n", steepest(in, 185, 215), steepest(out, 185, 215));
+    CHECK(steepest(out, 185, 215) > steepest(in, 185, 215));
+    CHECK_NEAR(out.at(40, 90) & 0xFF, 80, 1);
+    CHECK_NEAR(out.at(300, 90) & 0xFF, 170, 1);
+    CHECK_NEAR(out.at(170, 90) & 0xFF, 80, 1);  // nothing is left behind where the edge was
+
+    const auto t = upload(in);
+    CHECK((read(filter.apply(t.Get(), size, 0, 0.5f)).at(40, 90) & 0xFF) > 95);
+    CHECK(filter.apply(t.Get(), size, 0, 0) == t.Get());
 }
 
 // ---------------------------------------------------------------- encoding and files

@@ -73,7 +73,7 @@ void AppSettings::load() {
     const auto real = [&](const char* k, float d, float lo, float hi) { return std::clamp(s.value(QLatin1String(k), d).toFloat(), lo, hi); };
     auto& r = recording;
 
-    r.target.kind = readEnum(s, "source/kind", SourceKind::Display, 3);
+    r.target.kind = readEnum(s, "source/kind", SourceKind::Display, 4);
     if (r.target.kind == SourceKind::Window) r.target.kind = SourceKind::Display;  // window handles do not survive a restart
     r.target.displayName = text("source/display").toStdWString();
     const auto region = s.value(QStringLiteral("source/region")).toRect();
@@ -96,6 +96,8 @@ void AppSettings::load() {
     r.webcam.x = real("webcam/x", 0.98f, 0, 1);
     r.webcam.y = real("webcam/y", 0.98f, 0, 1);
     r.webcam.size = real("webcam/size", 0.22f, 0.08f, 0.6f);
+    r.webcam.clarity = real("webcam/clarity", 0.5f, 0, 1);
+    r.webcam.brightness = real("webcam/brightness", 0, -1, 1);
     r.audio.system.enabled = flag("audio/system", true);
     r.audio.system.deviceId = text("audio/systemDevice").toStdWString();
     r.audio.system.gain = real("audio/systemGain", 1, 0, 2);
@@ -160,6 +162,8 @@ void AppSettings::save() {
     put("webcam/x", r.webcam.x);
     put("webcam/y", r.webcam.y);
     put("webcam/size", r.webcam.size);
+    put("webcam/clarity", r.webcam.clarity);
+    put("webcam/brightness", r.webcam.brightness);
     put("audio/system", r.audio.system.enabled);
     put("audio/systemDevice", w(r.audio.system.deviceId));
     put("audio/systemGain", r.audio.system.gain);

@@ -27,12 +27,13 @@ OpenedSource openCaptureSource(const RecordingConfig& config, UINT encoderVendor
         for (auto& d : listDisplays())
             if (d.monitor == monitor) o.display = d;
     } else {
-        const auto d = findDisplay(target.displayName);
+        const auto d = findDisplay(target.kind == SourceKind::Webcam ? std::wstring() : target.displayName);
         if (!d) throw Error("The selected display is not connected");
         o.display = *d;
     }
     o.device = GraphicsDevice::create(o.display.adapter);
-    const bool wgc = graphicsCaptureSupported();
+    const bool camera = target.kind == SourceKind::Webcam;
+    const bool wgc = camera || graphicsCaptureSupported();
     bool foreignDevice = false;
     if (encoderVendor && o.device->vendorId() != encoderVendor) {
         auto other = GraphicsDevice::createForVendor(encoderVendor);
@@ -42,6 +43,10 @@ OpenedSource openCaptureSource(const RecordingConfig& config, UINT encoderVendor
         foreignDevice = true;
     }
 
+    if (camera) {
+        o.source = createWebcamSource(o.device, config.webcam);
+        return o;
+    }
     if (window) {
         if (!wgc) throw Error("Window recording needs Windows 10 version 1903 or newer");
         o.source = createGraphicsCaptureSource(o.device, nullptr, target.window, config.captureCursor);
@@ -81,8 +86,9 @@ CapturePipeline::CapturePipeline(const RecordingConfig& config, OpenedSource ope
     const Rect crop = captureCrop(config_, opened_.source->size());
     output_ = resolveOutputSize({crop.width, crop.height}, config_);
     compositor_ = std::make_unique<Compositor>(opened_.device, output_);
-    if (config_.webcam.enabled) webcam_ = std::make_unique<Webcam>(opened_.device, config_.webcam.deviceId);
-    options_ = {config_.captureCursor, config_.highlightCursor, config_.showClicks, config_.webcam.x, config_.webcam.y, config_.webcam.size};
+    if (config_.webcam.enabled && !opened_.source->webcam()) webcam_ = std::make_unique<Webcam>(opened_.device, config_.webcam.deviceId);
+    options_ = {config_.captureCursor, config_.highlightCursor, config_.showClicks, config_.webcam.x, config_.webcam.y, config_.webcam.size,
+                config_.webcam.clarity, config_.webcam.brightness};
     stop_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
 }
 
@@ -188,6 +194,15 @@ void CapturePipeline::reportView() {
 bool CapturePipeline::refresh() {
     auto& source = *opened_.source;
     bool dirty = false;
+    LiveOptions options;
+    {
+        std::lock_guard lock(optionsMutex_);
+        options = options_;
+        dirty |= std::exchange(optionsChanged_, false);
+    }
+    Webcam* const camera = webcam_ ? webcam_.get() : source.webcam();
+    if (camera) camera->setLook(options.webcamClarity, options.webcamBrightness);
+    if (source.webcam()) options.captureCursor = options.highlightCursor = options.showClicks = false;
     switch (source.poll()) {
         case CaptureSource::Poll::NewFrame:
             ++counters_.captured;
@@ -201,20 +216,11 @@ bool CapturePipeline::refresh() {
         case CaptureSource::Poll::NoChange: break;
     }
 
-    LiveOptions options;
-    {
-        std::lock_guard lock(optionsMutex_);
-        options = options_;
-        dirty |= std::exchange(optionsChanged_, false);
-    }
-    if (webcam_) {
-        dirty |= webcam_->update();
-        if (!webcamErrorShown_) {
-            if (const auto error = webcam_->error(); !error.empty()) {
-                webcamErrorShown_ = true;
-                if (events_.warning) events_.warning("Webcam: " + error);
-            }
-        }
+    if (webcam_) dirty |= webcam_->update();
+    if (camera) {
+        const auto error = camera->error();
+        if (!error.empty() && !webcamErrorShown_ && events_.warning) events_.warning("Webcam: " + error);
+        webcamErrorShown_ = !error.empty();
     }
 
     const Rect crop = captureCrop(config_, source.size());

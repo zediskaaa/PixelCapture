@@ -25,7 +25,9 @@ struct CursorState {
 // Converts a DXGI pointer shape to the representation the compositor draws.
 void convertPointerShape(const DXGI_OUTDUPL_POINTER_SHAPE_INFO& info, const uint8_t* data, CursorImage& out);
 
-// A display or window delivering frames as Direct3D 11 textures. Used from the capture thread only.
+class Webcam;
+
+// A display, window or camera delivering frames as Direct3D 11 textures. Used from the capture thread only.
 class CaptureSource {
 public:
     enum class Poll { NoChange, CursorChanged, NewFrame, Closed };
@@ -40,6 +42,7 @@ public:
     // Desktop coordinates of the content's top-left corner.
     virtual POINT origin() const = 0;
     virtual const char* methodName() const = 0;
+    virtual Webcam* webcam() { return nullptr; }  // set when the source is a camera
     bool hdr() const { return hdr_; }
     float sdrWhiteNits() const { return sdrWhite_; }
 

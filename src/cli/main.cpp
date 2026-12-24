@@ -29,10 +29,10 @@ constexpr const char* kUsage = R"(PixelCapture command line
   pixelcapture-cli remux INPUT OUTPUT
   pixelcapture-cli recover JOURNAL_DIR       repair interrupted recordings
 
-Source:   --display \\.\DISPLAY1 | --window-title TEXT | --region X,Y,W,H   --method auto|wgc|dxgi
+Source:   --display \\.\DISPLAY1 | --window-title TEXT | --region X,Y,W,H | --webcam-only   --method auto|wgc|dxgi
 Video:    --fps N  --size WxH  --codec h264|hevc|av1|ffv1  --encoder auto|nvenc|amf|qsv|cpu
           --quality standard|high|ultra|visual|lossless  --chroma 420|444|rgb
-          --no-cursor --highlight --clicks --webcam
+          --no-cursor --highlight --clicks --webcam --clarity 0..1 --brightness -1..1
 Audio:    --no-system --mic --denoise --tracks mixed|separate|both --audio-codec aac|flac|pcm
 Output:   --out-dir DIR --prefix NAME --container mkv|mp4|mov --journal-dir DIR
 Control:  --seconds S --pause-at S --pause-for S --stats
@@ -139,6 +139,9 @@ int run(std::vector<std::string> args) {
         else if (a == "--highlight") c.highlightCursor = true;
         else if (a == "--clicks") c.showClicks = true;
         else if (a == "--webcam") c.webcam.enabled = true;
+        else if (a == "--webcam-only") c.target.kind = SourceKind::Webcam;
+        else if (a == "--clarity") c.webcam.clarity = std::stof(value());
+        else if (a == "--brightness") c.webcam.brightness = std::stof(value());
         else if (a == "--no-system") c.audio.system.enabled = false;
         else if (a == "--mic") c.audio.microphone.enabled = true;
         else if (a == "--denoise") c.audio.noiseReduction = true;

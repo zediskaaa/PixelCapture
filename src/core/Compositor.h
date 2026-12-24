@@ -106,6 +106,7 @@ private:
     ComPtr<ID3D11RenderTargetView> canvasRtv_;
     ComPtr<ID3D11ShaderResourceView> canvasSrv_;
     Target scaled_;
+    Target webcamRows_, webcamScaled_;
     Target underCursor_;
 
     ComPtr<ID3D11Texture2D> cursorTexture_;

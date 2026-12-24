@@ -58,7 +58,26 @@ std::vector<WebcamInfo> listWebcams() {
     return list;
 }
 
-Webcam::Webcam(std::shared_ptr<GraphicsDevice> device, std::wstring id) : device_(std::move(device)) {
+int bestWebcamMode(const std::vector<WebcamMode>& modes) {
+    int best = -1;
+    double bestCost = 0;
+    for (int i = 0; i < int(modes.size()); ++i) {
+        const auto& m = modes[size_t(i)];
+        constexpr double full = 1920.0 * 1080;
+        const double area = double(m.size.width) * m.size.height;
+        double cost = area <= full ? full - area : (area - full) / 4;
+        if (m.fps < 24) cost += 1e9;
+        cost += std::abs(m.fps - 30) * 1000;
+        if (m.interframe) cost += 500;  // only decides between equal modes
+        if (best < 0 || cost < bestCost) {
+            best = i;
+            bestCost = cost;
+        }
+    }
+    return best;
+}
+
+Webcam::Webcam(std::shared_ptr<GraphicsDevice> device, std::wstring id) : device_(std::move(device)), filter_(device_) {
     thread_ = std::thread([this, id = std::move(id)] { run(id); });
 }
 
@@ -79,10 +98,34 @@ std::string Webcam::error() const {
 void Webcam::run(std::wstring id) {
     nameThread(L"PixelCapture webcam");
     ComScope com;
-    std::unique_ptr<MediaFoundation> mf;  // has to outlive the camera
+    // A camera that was unplugged, or is used by another program, may come back.
+    while (!stop_) {
+        try {
+            readCamera(id);
+        } catch (const std::exception& e) {
+            std::lock_guard lock(mutex_);
+            if (error_ != e.what()) logError("Webcam: {}", e.what());
+            error_ = e.what();
+        }
+        for (int i = 0; i < 40 && !stop_; ++i) Sleep(50);
+    }
+}
+
+void Webcam::readCamera(const std::wstring& id) {
+    MediaFoundation mf;  // has to outlive the camera
     ComPtr<IMFMediaSource> source;
-    try {
-        mf = std::make_unique<MediaFoundation>();
+    struct Close {
+        Webcam& self;
+        ComPtr<IMFMediaSource>& source;
+        ~Close() {
+            {
+                std::lock_guard lock(self.mutex_);
+                self.reader_.Reset();
+            }
+            if (source) source->Shutdown();
+        }
+    } close{*this, source};
+    {
         enumerate([&](IMFActivate* d) {
             if (!id.empty() && stringAttribute(d, MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE_VIDCAP_SYMBOLIC_LINK) != id) return true;
             checkHr(d->ActivateObject(IID_PPV_ARGS(&source)), "The camera could not be opened");
@@ -97,51 +140,51 @@ void Webcam::run(std::wstring id) {
         checkHr(MFCreateSourceReaderFromMediaSource(source.Get(), attributes.Get(), &reader), "The camera could not be read");
         const DWORD stream = DWORD(MF_SOURCE_READER_FIRST_VIDEO_STREAM);
 
-        // An overlay does not need more than 720p; prefer the closest mode that reaches 24 fps.
-        ComPtr<IMFMediaType> best, type;
-        double bestCost = 1e18;
+        std::vector<WebcamMode> modes;
+        std::vector<ComPtr<IMFMediaType>> types;
+        ComPtr<IMFMediaType> type;
         for (DWORD i = 0; SUCCEEDED(reader->GetNativeMediaType(stream, i, type.ReleaseAndGetAddressOf())); ++i) {
             UINT32 w = 0, h = 0, num = 0, den = 1;
             MFGetAttributeSize(type.Get(), MF_MT_FRAME_SIZE, &w, &h);
             MFGetAttributeRatio(type.Get(), MF_MT_FRAME_RATE, &num, &den);
-            const double fps = den ? double(num) / den : 0;
-            const double cost = std::abs(double(w) * h - 1280.0 * 720) + (fps < 24 ? 1e9 : 0) + std::abs(fps - 30) * 1000;
-            if (cost < bestCost) {
-                bestCost = cost;
-                best = type;
-            }
+            GUID subtype{};
+            type->GetGUID(MF_MT_SUBTYPE, &subtype);
+            modes.push_back({{int(w), int(h)}, den ? double(num) / den : 0,
+                             subtype == MFVideoFormat_H264 || subtype == MFVideoFormat_H264_ES || subtype == MFVideoFormat_HEVC || subtype == MFVideoFormat_HEVC_ES});
+            types.push_back(type);
         }
-        if (best) reader->SetCurrentMediaType(stream, nullptr, best.Get());
+        const int best = bestWebcamMode(modes);
+        if (best >= 0) reader->SetCurrentMediaType(stream, nullptr, types[size_t(best)].Get());
 
-        ComPtr<IMFMediaType> rgb;
-        checkHr(MFCreateMediaType(&rgb), "MFCreateMediaType");
-        rgb->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video);
-        rgb->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_RGB32);
-        checkHr(reader->SetCurrentMediaType(stream, nullptr, rgb.Get()), "The camera format is not supported");
+        // Windows' own conversion to RGB treats every camera as limited range (16..235). Most cameras
+        // use 0..255, and it would turn their dark areas black, so the colours are converted here.
+        ComPtr<IMFMediaType> nv12;
+        checkHr(MFCreateMediaType(&nv12), "MFCreateMediaType");
+        nv12->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video);
+        nv12->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_NV12);
+        checkHr(reader->SetCurrentMediaType(stream, nullptr, nv12.Get()), "The camera format is not supported");
         checkHr(reader->GetCurrentMediaType(stream, type.ReleaseAndGetAddressOf()), "Camera format");
-        UINT32 w = 0, h = 0, stride = 0;
+        UINT32 w = 0, h = 0, range = 0, matrix = 0;
         checkHr(MFGetAttributeSize(type.Get(), MF_MT_FRAME_SIZE, &w, &h), "Camera size");
-        LONG defaultStride = LONG(w * 4);
-        if (SUCCEEDED(type->GetUINT32(MF_MT_DEFAULT_STRIDE, &stride))) defaultStride = LONG(stride);
+        if (best >= 0) {
+            types[size_t(best)]->GetUINT32(MF_MT_VIDEO_NOMINAL_RANGE, &range);
+            types[size_t(best)]->GetUINT32(MF_MT_YUV_MATRIX, &matrix);
+        }
         {
             std::lock_guard lock(mutex_);
             reader_ = reader;
+            fullRange_ = range == MFNominalRange_0_255;
+            bt709_ = matrix == MFVideoTransferMatrix_BT709;
         }
-        readLoop(reader.Get(), {int(w), int(h)}, defaultStride);
-        std::lock_guard lock(mutex_);
-        reader_.Reset();
-    } catch (const std::exception& e) {
-        logError("Webcam: {}", e.what());
-        std::lock_guard lock(mutex_);
-        error_ = e.what();
-        reader_.Reset();
+        logInfo("Webcam opened: {}x{}, {:.0f} pictures per second", w, h, best >= 0 ? modes[size_t(best)].fps : 0.0);
+        readLoop(reader.Get(), {int(w), int(h)});
     }
-    if (source) source->Shutdown();
 }
 
-void Webcam::readLoop(IMFSourceReader* reader, Size size, long defaultStride) {
-    const size_t row = size_t(size.width) * 4;
-    std::vector<uint8_t> work(row * size.height);
+void Webcam::readLoop(IMFSourceReader* reader, Size size) {
+    const size_t row = size_t(size.width), luma = row * size.height, all = luma + row * (size.height / 2);
+    std::vector<uint8_t> work(all);
+    bool full = false;
     while (!stop_) {
         DWORD flags = 0;
         ComPtr<IMFSample> sample;
@@ -149,28 +192,31 @@ void Webcam::readLoop(IMFSourceReader* reader, Size size, long defaultStride) {
         if (flags & (MF_SOURCE_READERF_ERROR | MF_SOURCE_READERF_ENDOFSTREAM)) throw Error("The camera stopped");
         if (!sample) continue;
         ComPtr<IMFMediaBuffer> buffer;
-        if (FAILED(sample->GetBufferByIndex(0, &buffer))) continue;
-        const auto copyRows = [&](const uint8_t* top, long pitch) {
-            for (int y = 0; y < size.height; ++y) std::memcpy(work.data() + row * y, top + ptrdiff_t(pitch) * y, row);
-        };
-        ComPtr<IMF2DBuffer> buffer2d;
         BYTE* data = nullptr;
-        LONG pitch = 0;
-        if (SUCCEEDED(buffer.As(&buffer2d)) && SUCCEEDED(buffer2d->Lock2D(&data, &pitch))) {
-            copyRows(data, pitch);
-            buffer2d->Unlock2D();
-        } else {
-            DWORD length = 0;
-            if (FAILED(buffer->Lock(&data, nullptr, &length))) continue;
-            if (length >= size_t(std::abs(defaultStride)) * size.height)
-                copyRows(defaultStride < 0 ? data + size_t(-defaultStride) * (size.height - 1) : data, defaultStride);
-            buffer->Unlock();
+        DWORD length = 0;
+        if (FAILED(sample->ConvertToContiguousBuffer(&buffer)) || FAILED(buffer->Lock(&data, nullptr, &length))) continue;
+        const bool complete = length >= all;
+        if (complete) {
+            // Decoders may add rows below the picture; the colours start after them.
+            const size_t rows = length * 2 / 3 / row;
+            std::memcpy(work.data(), data, luma);
+            std::memcpy(work.data() + luma, data + std::max(rows, size_t(size.height)) * row, std::min(all - luma, length - std::max(rows, size_t(size.height)) * row));
+        }
+        buffer->Unlock();
+        if (!complete) continue;
+        if (!full) {
+            // Cameras often announce the wrong range. Limited range has practically nothing below 16.
+            size_t dark = 0, seen = 0;
+            for (size_t i = 0; i < luma; i += 37, ++seen) dark += work[i] < 10;
+            full = dark * 1000 > seen;
         }
         std::lock_guard lock(mutex_);
+        fullRange_ |= full;
         pixels_.swap(work);
-        work.resize(row * size.height);
+        work.resize(all);
         pixelsSize_ = size;
         fresh_ = true;
+        error_.clear();
         ++frames_;
     }
 }
@@ -179,25 +225,61 @@ bool Webcam::update() {
     std::lock_guard lock(mutex_);
     if (!fresh_) return false;
     fresh_ = false;
-    if (!texture_ || !(textureSize_ == pixelsSize_)) {
-        D3D11_TEXTURE2D_DESC desc{};
-        desc.Width = UINT(pixelsSize_.width);
-        desc.Height = UINT(pixelsSize_.height);
-        desc.MipLevels = 0;
-        desc.ArraySize = 1;
-        desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
-        desc.SampleDesc.Count = 1;
-        desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
-        desc.MiscFlags = D3D11_RESOURCE_MISC_GENERATE_MIPS;
-        if (FAILED(device_->device()->CreateTexture2D(&desc, nullptr, texture_.ReleaseAndGetAddressOf())) ||
-            FAILED(device_->device()->CreateShaderResourceView(texture_.Get(), nullptr, view_.ReleaseAndGetAddressOf())))
-            return false;
+    const Size sizes[] = {pixelsSize_, {pixelsSize_.width / 2, pixelsSize_.height / 2}};
+    if (!planes_[1] || !(textureSize_ == pixelsSize_)) {
+        for (int i = 0; i < 2; ++i) {
+            D3D11_TEXTURE2D_DESC desc{};
+            desc.Width = UINT(sizes[i].width);
+            desc.Height = UINT(sizes[i].height);
+            desc.MipLevels = desc.ArraySize = 1;
+            desc.Format = i ? DXGI_FORMAT_R8G8_UNORM : DXGI_FORMAT_R8_UNORM;
+            desc.SampleDesc.Count = 1;
+            desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+            checkHr(device_->device()->CreateTexture2D(&desc, nullptr, planes_[i].ReleaseAndGetAddressOf()), "Camera texture");
+            checkHr(device_->device()->CreateShaderResourceView(planes_[i].Get(), nullptr, planeViews_[i].ReleaseAndGetAddressOf()), "Camera view");
+        }
         textureSize_ = pixelsSize_;
     }
     DeviceLock deviceLock(*device_);
-    device_->context()->UpdateSubresource(texture_.Get(), 0, nullptr, pixels_.data(), UINT(pixelsSize_.width * 4), 0);
-    device_->context()->GenerateMips(view_.Get());
+    const UINT pitch = UINT(pixelsSize_.width);
+    device_->context()->UpdateSubresource(planes_[0].Get(), 0, nullptr, pixels_.data(), pitch, 0);
+    device_->context()->UpdateSubresource(planes_[1].Get(), 0, nullptr, pixels_.data() + size_t(pitch) * pixelsSize_.height, pitch, 0);
+    auto* rgb = filter_.convert(planeViews_[0].Get(), planeViews_[1].Get(), pixelsSize_, fullRange_, bt709_);
+    shown_ = filter_.apply(rgb, pixelsSize_, clarity_, brightness_);
     return true;
+}
+
+namespace {
+
+class WebcamSource final : public CaptureSource {
+public:
+    WebcamSource(std::shared_ptr<GraphicsDevice> device, const WebcamConfig& config) : webcam_(std::move(device), config.deviceId) {
+        webcam_.setLook(config.clarity, config.brightness);
+        for (int i = 0; i < 400; ++i, Sleep(20)) {
+            if (webcam_.update()) return;
+            if (const auto error = webcam_.error(); !error.empty()) throw Error(error);
+        }
+        throw Error("The camera delivers no picture. Another program may be using it.");
+    }
+    Poll poll() override {
+        if (std::exchange(first_, false)) return Poll::NewFrame;  // the one the constructor waited for
+        return webcam_.update() ? Poll::NewFrame : Poll::NoChange;
+    }
+    ID3D11ShaderResourceView* texture() const override { return webcam_.texture(); }
+    Size size() const override { return webcam_.size(); }
+    POINT origin() const override { return {}; }
+    const char* methodName() const override { return "Webcam"; }
+    Webcam* webcam() override { return &webcam_; }
+
+private:
+    Webcam webcam_;
+    bool first_ = true;
+};
+
+}  // namespace
+
+std::unique_ptr<CaptureSource> createWebcamSource(std::shared_ptr<GraphicsDevice> device, const WebcamConfig& config) {
+    return std::make_unique<WebcamSource>(std::move(device), config);
 }
 
 }  // namespace pc

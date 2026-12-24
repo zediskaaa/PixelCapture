@@ -89,10 +89,11 @@ RecordingSession::RecordingSession(const RecordingConfig& config, const std::vec
             captureMethod(), pathUtf8(workFile_));
 
     const auto& display = pipeline_->display();
-    if (display.refreshHz > 1 && config_.fps > display.refreshHz + 1)
+    const bool camera = config_.target.kind == SourceKind::Webcam;
+    if (!camera && display.refreshHz > 1 && config_.fps > display.refreshHz + 1)
         warn(std::format("The display refreshes {:.0f} times per second, so a {} FPS recording contains repeated pictures. Choose {:.0f} FPS or "
                          "less, or raise the refresh rate in Windows.", display.refreshHz, config_.fps, display.refreshHz));
-    if (display.hdr) warn("This display is in HDR mode. The recording is converted to SDR; highlights brighter than SDR white are clipped.");
+    if (!camera && display.hdr) warn("This display is in HDR mode. The recording is converted to SDR; highlights brighter than SDR white are clipped.");
     if (config_.target.kind == SourceKind::Window && windowIsProtected(config_.target.window))
         warn("This application blocks screen capture, so its window will appear black.");
 

@@ -24,7 +24,7 @@ struct Rect {
     bool empty() const { return width <= 0 || height <= 0; }
 };
 
-enum class SourceKind { Display, Window, Region };
+enum class SourceKind { Display, Window, Region, Webcam };
 enum class CaptureMethod { Auto, GraphicsCapture, DesktopDuplication };
 enum class VideoCodec { H264, Hevc, Av1, Ffv1 };
 enum class EncoderBackend { Auto, Nvenc, Amf, Qsv, Software };
@@ -47,6 +47,8 @@ struct WebcamConfig {
     float x = 0.98f;        // 0..1 position of the overlay inside the free space of the frame
     float y = 0.98f;
     float size = 0.22f;     // overlay width as a fraction of the frame width
+    float clarity = 0.5f;   // 0..1, less grain and crisper edges
+    float brightness = 0;   // -1..1
 };
 
 struct AudioInputConfig {

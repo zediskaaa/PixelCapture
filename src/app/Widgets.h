@@ -47,6 +47,7 @@ class CollapsibleSection : public QWidget {
     Q_OBJECT
 public:
     CollapsibleSection(const QString& title, QWidget* content, bool open, QWidget* parent = nullptr);
+    void expand() { header_->setChecked(true); }
 
 private:
     QPushButton* header_;
@@ -97,6 +98,7 @@ public:
     void setShowing(bool showing, const QString& placeholder = {});
     // Size of the recorded picture, to translate mouse positions while placing the webcam.
     void setPictureSize(QSize size) { picture_ = size; }
+    QSize pictureSize() const { return picture_; }
     void setWebcamPlacement(bool enabled) { placing_ = enabled; }
 
 Q_SIGNALS:

@@ -128,6 +128,7 @@ private:
 
     std::unique_ptr<pc::CapturePipeline> preview_;  // worker thread only
     std::atomic<int> previewGeneration_ = 0;
+    QString previewProblem_;
     bool previewDraws_ = false;  // the idle pipeline draws into the preview widget
     std::shared_ptr<pc::CameraFeed> feed_;
     QTimer previewDelay_;

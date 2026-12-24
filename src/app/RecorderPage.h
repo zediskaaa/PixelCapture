@@ -42,6 +42,7 @@ private:
     void fillSources();
     void fillAudioDevices();
     void fillWebcams();
+    void showWebcamRows();
     void updateState();
     void updateSummary();
     void updateStats();
@@ -52,7 +53,7 @@ private:
 
     Banner* banner_;
     PreviewWidget* preview_;
-    QPushButton* kind_[3];
+    QPushButton* kind_[4];
     CalmComboBox* source_;
     QPushButton* selectRegion_;
     QToolButton* refreshSources_;
@@ -80,8 +81,9 @@ private:
     QWidget* customFpsRow_;
     Switch *systemOn_, *micOn_, *noise_, *cursor_, *highlight_, *clicks_, *webcamOn_;
     CalmComboBox *systemDevice_, *micDevice_, *webcam_, *webcamCorner_;
-    QSlider* webcamSize_;
-    QWidget *systemRows_, *micRows_, *webcamRows_;
+    QSlider *webcamSize_, *webcamClarity_, *webcamBrightness_;
+    QWidget *systemRows_, *micRows_, *pointerRows_, *webcamSwitch_, *webcamRows_, *webcamLook_;
+    CollapsibleSection* overlaySection_;
     CalmComboBox *codec_, *encoder_, *chroma_, *container_, *method_, *audioCodec_, *tracks_, *rate_, *bitrate_;
     QLabel *conflict_, *advice_;
     RegionSelector selector_;

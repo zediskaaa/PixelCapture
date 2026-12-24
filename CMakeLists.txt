@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
 
-project(PixelCapture VERSION 1.1.1 DESCRIPTION "High-quality Windows screen recorder" LANGUAGES CXX RC)
+project(PixelCapture VERSION 1.2.0 DESCRIPTION "High-quality Windows screen recorder" LANGUAGES CXX RC)
 
 if(NOT WIN32 OR NOT MSVC)
     message(FATAL_ERROR "PixelCapture builds with MSVC on Windows only.")
@@ -44,7 +44,7 @@ set(SHADER_SOURCE "${CMAKE_SOURCE_DIR}/src/shaders/pixelcapture.hlsl")
 set(SHADER_DIR "${CMAKE_BINARY_DIR}/generated/shaders")
 file(MAKE_DIRECTORY "${SHADER_DIR}")
 set(SHADER_HEADERS)
-foreach(entry VS_Fullscreen VS_Quad PS_Copy PS_ScaleH PS_ScaleV PS_CursorAlpha PS_CursorXor PS_Circle PS_Webcam
+foreach(entry VS_Fullscreen VS_Quad PS_Copy PS_ScaleH PS_ScaleV PS_CursorAlpha PS_CursorXor PS_Circle PS_Webcam PS_CameraColor PS_CameraClean PS_CameraLook
               PS_Y PS_UV420 PS_U_V420 PS_Yuv444 PS_Gbr PS_Preview)
     string(SUBSTRING ${entry} 0 2 stage)
     string(TOLOWER ${stage} stage)
@@ -80,6 +80,7 @@ add_library(pixelcapture_core STATIC
     src/core/VideoEncoder.cpp
     src/core/VirtualCamera.cpp
     src/core/Webcam.cpp
+    src/core/WebcamFilter.cpp
     ${SHADER_HEADERS})
 target_include_directories(pixelcapture_core SYSTEM PUBLIC ${FFMPEG_INCLUDE_DIRS})
 target_include_directories(pixelcapture_core PUBLIC src/core PRIVATE "${CMAKE_BINARY_DIR}/generated")

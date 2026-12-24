@@ -35,6 +35,7 @@ struct LiveOptions {
     bool highlightCursor = false;
     bool showClicks = false;
     float webcamX = 0.98f, webcamY = 0.98f, webcamSize = 0.22f;
+    float webcamClarity = 0.5f, webcamBrightness = 0;
 };
 
 // Child window the pipeline presents the live picture to. Written by the UI thread.
@@ -117,7 +118,7 @@ private:
     Events events_;
     Size output_;
     std::unique_ptr<Compositor> compositor_;
-    std::unique_ptr<Webcam> webcam_;
+    std::unique_ptr<Webcam> webcam_;  // the overlay; a camera as the source belongs to the source
     bool webcamErrorShown_ = false;
     std::optional<std::pair<Size, bool>> reportedView_;
 

@@ -153,8 +153,13 @@ void Controller::restartPreview() {
         target->maxFps = 30;
     }
     auto config = settings_.recording;
+    const bool camera = config.target.kind == SourceKind::Webcam;
+    if (camera && previewProblem_.isEmpty()) {
+        previewWidget_->setPictureSize({});
+        if (draws) previewWidget_->setShowing(false, tr("Starting the webcam"));
+    }
     // The preview shows the picture before scaling is chosen, so it never needs a large canvas.
-    worker_.post([this, generation, target, config, draws, feed = feed_] {
+    worker_.post([this, generation, target, config, draws, camera, feed = feed_] {
         if (generation != previewGeneration_) return;
         preview_.reset();
         QString problem;
@@ -177,6 +182,7 @@ void Controller::restartPreview() {
             events.viewChanged = [this, generation, draws](Size s, bool minimised) {
                 onUi([this, generation, draws, s, minimised] {
                     if (generation != previewGeneration_ || !previewWidget_) return;
+                    previewProblem_.clear();
                     previewWidget_->setPictureSize({s.width, s.height});
                     if (draws) previewWidget_->setShowing(!minimised, tr("This window is minimised. Open it to see it here."));
                     Q_EMIT previewChanged(true, {});
@@ -190,18 +196,20 @@ void Controller::restartPreview() {
             problem = q(e.what());
         }
         if (problem.isEmpty()) return;  // viewChanged shows the picture
-        onUi([this, generation, problem, draws] {
+        onUi([this, generation, problem, draws, camera] {
             if (generation != previewGeneration_ || !previewWidget_) return;
             if (draws) previewWidget_->setShowing(false, problem);
             Q_EMIT previewChanged(false, problem);
-            if (feed_) Q_EMIT message(1, tr("The virtual camera has no picture. %1").arg(problem));
+            const bool repeated = std::exchange(previewProblem_, camera ? problem : QString()) == problem;
+            if (camera) previewDelay_.start(2000);  // it may be plugged in, or released by another program
+            if (feed_ && !repeated) Q_EMIT message(1, tr("The virtual camera has no picture. %1").arg(problem));
         });
     });
 }
 
 void Controller::applyLiveOptions() {
     const auto& r = settings_.recording;
-    const LiveOptions o{r.captureCursor, r.highlightCursor, r.showClicks, r.webcam.x, r.webcam.y, r.webcam.size};
+    const LiveOptions o{r.captureCursor, r.highlightCursor, r.showClicks, r.webcam.x, r.webcam.y, r.webcam.size, r.webcam.clarity, r.webcam.brightness};
     if (session_) session_->pipeline().setOptions(o);
     else worker_.post([this, o] { if (preview_) preview_->setOptions(o); });
 }
