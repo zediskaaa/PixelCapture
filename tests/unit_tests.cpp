@@ -13,6 +13,10 @@
 #include "SystemStats.h"
 #include "VideoEncoder.h"
 #include "Webcam.h"
+// Its Quality would hide the one of PixelCapture.
+#define Quality DirectShowQuality
+#include <strmif.h>
+#undef Quality
 
 #include <algorithm>
 #include <fstream>
@@ -599,6 +603,50 @@ TEST(webcam_mode_is_the_clearest_fluent_one) {
     CHECK(bestWebcamMode(modes) == 5);
     CHECK(bestWebcamMode({{{1280, 720}, 10}, {{640, 480}, 30}}) == 1);
     CHECK(bestWebcamMode({}) == -1);
+}
+
+namespace {
+// A camera that only remembers its exposure.
+struct FakeExposure : IAMCameraControl {
+    long value = -7, flags = CameraControl_Flags_Auto;
+    int sets = 0;
+    STDMETHODIMP QueryInterface(REFIID, void** out) override { *out = nullptr; return E_NOINTERFACE; }
+    STDMETHODIMP_(ULONG) AddRef() override { return 2; }
+    STDMETHODIMP_(ULONG) Release() override { return 1; }
+    STDMETHODIMP GetRange(long, long* low, long* high, long* step, long* usual, long* caps) override {
+        *low = -11, *high = -2, *step = 1, *usual = -7, *caps = CameraControl_Flags_Auto | CameraControl_Flags_Manual;
+        return S_OK;
+    }
+    STDMETHODIMP Set(long, long v, long f) override { value = v, flags = f, ++sets; return S_OK; }
+    STDMETHODIMP Get(long, long* v, long* f) override { *v = value, *f = flags; return S_OK; }
+};
+}  // namespace
+
+TEST(webcam_automatic_exposure_is_restarted_once) {
+    FakeExposure camera;
+    ExposureWaker waker{ComPtr<IAMCameraControl>(&camera)};
+    CHECK(!waker.ready(1000));
+    CHECK(camera.flags == CameraControl_Flags_Manual);
+    CHECK(!waker.ready(1000 + ExposureWaker::kManualMs));
+    CHECK(camera.flags == CameraControl_Flags_Auto && camera.value == -7);
+    CHECK(waker.ready(1000 + ExposureWaker::kManualMs + ExposureWaker::kSettleMs));
+    CHECK(waker.ready(99999));
+    CHECK(camera.sets == 2);
+}
+
+TEST(webcam_exposure_is_restored_when_closed_early_and_left_alone_when_manual) {
+    FakeExposure camera;
+    {
+        ExposureWaker waker{ComPtr<IAMCameraControl>(&camera)};
+        CHECK(!waker.ready(0));
+    }
+    CHECK(camera.flags == CameraControl_Flags_Auto && camera.value == -7);
+    FakeExposure manual;
+    manual.flags = CameraControl_Flags_Manual;
+    ExposureWaker waker{ComPtr<IAMCameraControl>(&manual)};
+    CHECK(waker.ready(0));
+    CHECK(manual.sets == 0);
+    CHECK(ExposureWaker{nullptr}.ready(0));  // a camera without this control
 }
 
 TEST(webcam_colours_follow_the_range_of_the_camera) {

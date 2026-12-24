@@ -7,6 +7,7 @@
 #include <mutex>
 #include <thread>
 
+struct IAMCameraControl;
 struct IMFSourceReader;
 
 namespace pc {
@@ -25,6 +26,27 @@ struct WebcamMode {
 };
 // Index of the mode with the clearest picture: up to 1080p, fluent, little compressed. -1 if empty.
 int bestWebcamMode(const std::vector<WebcamMode>& modes);
+
+// Some cameras come out of standby with an automatic exposure that stays far too dark, and noisy and
+// soft with it. Setting a manual exposure for a moment starts it again. An exposure that somebody set
+// by hand is left alone.
+class ExposureWaker {
+public:
+    static constexpr int64_t kManualMs = 200, kSettleMs = 700;
+
+    explicit ExposureWaker(ComPtr<IAMCameraControl> control);
+    ~ExposureWaker();
+    // Call for each picture. False while the pictures are not worth showing.
+    bool ready(int64_t nowMs);
+
+private:
+    void restore();
+
+    ComPtr<IAMCameraControl> control_;
+    enum class Step { Start, Manual, Settling, Done } step_ = Step::Start;
+    int64_t since_ = 0;
+    long value_ = 0;
+};
 
 // Reads a camera on its own thread and keeps only the newest picture.
 class Webcam {
@@ -45,7 +67,7 @@ public:
 private:
     void run(std::wstring id);
     void readCamera(const std::wstring& id);
-    void readLoop(IMFSourceReader* reader, Size size);
+    void readLoop(IMFSourceReader* reader, Size size, ExposureWaker& waker);
 
     std::shared_ptr<GraphicsDevice> device_;
     std::atomic<bool> stop_ = false;

@@ -17,7 +17,7 @@ template <class E> E readEnum(const QSettings& s, const char* key, E fallback, i
     const int v = s.value(QLatin1String(key), int(fallback)).toInt();
     return v >= 0 && v < count ? E(v) : fallback;
 }
-constexpr int kSettingsVersion = 3;
+constexpr int kSettingsVersion = 4;
 }  // namespace
 
 const std::vector<Preset>& presets() {
@@ -108,7 +108,8 @@ void AppSettings::load() {
     r.webcam.size = real("webcam/size", 0.22f, 0.08f, 0.6f);
     // The filter of version 1.2.0 was a different one, so its setting does not carry over.
     if (number("app/settingsVersion", 1, 1, 1000) >= 3) r.webcam.clarity = real("webcam/clarity", 0.5f, 0, 1);
-    r.webcam.brightness = real("webcam/brightness", 0, -1, 1);
+    // Until version 1.2.1 many cameras stayed too dark, so a brightness chosen then does not fit any more.
+    if (number("app/settingsVersion", 1, 1, 1000) >= 4) r.webcam.brightness = real("webcam/brightness", 0, -1, 1);
     r.audio.system.enabled = flag("audio/system", true);
     r.audio.system.deviceId = text("audio/systemDevice").toStdWString();
     r.audio.system.gain = real("audio/systemGain", 1, 0, 2);

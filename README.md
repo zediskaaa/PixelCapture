@@ -18,7 +18,7 @@ A native screen recorder for Windows 10 and 11 that puts sharp text and even fra
 
 ## Install
 
-Run `PixelCapture-1.2.1-setup.exe`. It does not need administrator rights and brings everything it needs. The installer is not code-signed, so Windows SmartScreen may show a warning.
+Run `PixelCapture-1.2.2-setup.exe`. It does not need administrator rights and brings everything it needs. The installer is not code-signed, so Windows SmartScreen may show a warning.
 
 Requirements: Windows 10 version 1903 or newer, 64-bit, and a graphics card with Direct3D 11.
 
@@ -59,7 +59,9 @@ Choose **Webcam** above the preview to fill the whole picture with it, without a
 
 The webcam has its own frame rate, 30 FPS by default, because that is what cameras deliver. The screen keeps 60 FPS.
 
-If your face is softer than the background, the camera is focused too far away. Many webcams have no autofocus but a ring around the lens: turn it slowly until your eyes are sharp. Clean the lens, and put a lamp in front of you rather than behind. No filter can replace focus and light.
+Some webcams start with an automatic exposure that stays much too dark, which also makes the picture soft and noisy. PixelCapture restarts the automatic exposure whenever it opens the camera, so the first picture appears about a second later. An exposure you set by hand in another program is not changed.
+
+A lamp in front of you gives the clearest picture. If only the background is sharp and the lens has a ring around it, turn the ring slowly until your eyes are sharp.
 
 ## Choosing a quality
 

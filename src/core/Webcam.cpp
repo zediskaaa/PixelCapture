@@ -3,6 +3,7 @@
 #include <mfapi.h>
 #include <mfidl.h>
 #include <mfreadwrite.h>
+#include <strmif.h>
 
 #include <algorithm>
 #include <cstring>
@@ -75,6 +76,44 @@ int bestWebcamMode(const std::vector<WebcamMode>& modes) {
         }
     }
     return best;
+}
+
+ExposureWaker::ExposureWaker(ComPtr<IAMCameraControl> control) : control_(std::move(control)) {}
+
+ExposureWaker::~ExposureWaker() { restore(); }
+
+bool ExposureWaker::ready(int64_t nowMs) {
+    switch (step_) {
+    case Step::Start: {
+        long flags = 0, low = 0, high = 0, stepSize = 0, usual = 0, caps = 0;
+        step_ = Step::Done;
+        if (!control_ || FAILED(control_->Get(CameraControl_Exposure, &value_, &flags)) || !(flags & CameraControl_Flags_Auto)) return true;
+        if (FAILED(control_->GetRange(CameraControl_Exposure, &low, &high, &stepSize, &usual, &caps)) || !(caps & CameraControl_Flags_Manual)) return true;
+        // 2^-6 s, about 1/60 s, is ordinary indoor light.
+        if (FAILED(control_->Set(CameraControl_Exposure, std::clamp(-6L, low, high), CameraControl_Flags_Manual))) return true;
+        step_ = Step::Manual;
+        since_ = nowMs;
+        return false;
+    }
+    case Step::Manual:
+        if (nowMs - since_ < kManualMs) return false;
+        restore();
+        step_ = Step::Settling;
+        since_ = nowMs;
+        return false;
+    case Step::Settling:
+        if (nowMs - since_ < kSettleMs) return false;
+        step_ = Step::Done;
+        return true;
+    case Step::Done: break;
+    }
+    return true;
+}
+
+void ExposureWaker::restore() {
+    if (step_ != Step::Manual) return;
+    step_ = Step::Done;
+    if (FAILED(control_->Set(CameraControl_Exposure, value_, CameraControl_Flags_Auto))) logWarn("The camera did not return to automatic exposure");
 }
 
 Webcam::Webcam(std::shared_ptr<GraphicsDevice> device, std::wstring id) : device_(std::move(device)), filter_(device_) {
@@ -177,11 +216,14 @@ void Webcam::readCamera(const std::wstring& id) {
             bt709_ = matrix == MFVideoTransferMatrix_BT709;
         }
         logInfo("Webcam opened: {}x{}, {:.0f} pictures per second", w, h, best >= 0 ? modes[size_t(best)].fps : 0.0);
-        readLoop(reader.Get(), {int(w), int(h)});
+        ComPtr<IAMCameraControl> control;
+        source.As(&control);
+        ExposureWaker waker(control);  // restores the camera before it is closed
+        readLoop(reader.Get(), {int(w), int(h)}, waker);
     }
 }
 
-void Webcam::readLoop(IMFSourceReader* reader, Size size) {
+void Webcam::readLoop(IMFSourceReader* reader, Size size, ExposureWaker& waker) {
     const size_t row = size_t(size.width), luma = row * size.height, all = luma + row * (size.height / 2);
     std::vector<uint8_t> work(all);
     bool full = false;
@@ -191,7 +233,7 @@ void Webcam::readLoop(IMFSourceReader* reader, Size size) {
         ComPtr<IMFSample> sample;
         checkHr(reader->ReadSample(DWORD(MF_SOURCE_READER_FIRST_VIDEO_STREAM), 0, nullptr, &flags, nullptr, &sample), "The camera stopped");
         if (flags & (MF_SOURCE_READERF_ERROR | MF_SOURCE_READERF_ENDOFSTREAM)) throw Error("The camera stopped");
-        if (!sample) continue;
+        if (!sample || !waker.ready(int64_t(GetTickCount64()))) continue;
         ComPtr<IMFMediaBuffer> buffer;
         BYTE* data = nullptr;
         DWORD length = 0;

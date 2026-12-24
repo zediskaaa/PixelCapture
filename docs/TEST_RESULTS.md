@@ -141,7 +141,19 @@ The first filter (1.2.0) also smeared faint detail that moved, such as skin and 
 - Another program received the webcam at 1920 × 1080 through the virtual camera.
 - The camera delivered about 24 different pictures per second instead of the 30 it announced, presumably because of the low light.
 - Reconnecting an unplugged camera was not tested with a real cable.
-- The new filter of 1.2.1 was tested with synthetic pictures only, because the camera was in use.
+
+### Automatic exposure (version 1.2.2)
+
+After about 45 seconds without use, the test camera often came back with an automatic exposure that stayed too dark. Opening it through DirectShow or Media Foundation made no difference. Setting a manual exposure for a moment and returning to automatic corrected it, and it stayed correct until the camera had been idle again. PixelCapture now does this each time it opens a camera.
+
+| Same camera, idle before opening | 1.2.1 | 1.2.2 |
+|---|---|---|
+| Average brightness of the recorded picture (0 to 255) | 47 | 117 |
+| Edge steepness (higher is sharper) | 24 | 49 |
+
+- The two columns were recorded at different times in the same room, 1.2.1 losslessly and 1.2.2 in Ultra quality. In direct tests of the camera, within one opening, the brightness rose from 46 to 130 and the edges from 21 to 44.
+- The exposure was automatic again after the recording.
+- The camera disappeared from Windows for a moment in two of the tests. PixelCapture opens it again when that happens.
 
 ## Virtual camera (version 1.1.0)
 
