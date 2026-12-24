@@ -1,0 +1,30 @@
+#include <winver.h>
+
+1 ICON "../../resources/pixelcapture.ico"
+
+1 VERSIONINFO
+FILEVERSION 1,0,0,0
+PRODUCTVERSION 1,0,0,0
+FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904b0"
+        BEGIN
+            VALUE "CompanyName", "PixelCapture"
+            VALUE "FileDescription", "PixelCapture"
+            VALUE "FileVersion", "1.0.0"
+            VALUE "InternalName", "PixelCapture"
+            VALUE "LegalCopyright", "GPL-3.0-or-later"
+            VALUE "OriginalFilename", "PixelCapture.exe"
+            VALUE "ProductName", "PixelCapture"
+            VALUE "ProductVersion", "1.0.0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END

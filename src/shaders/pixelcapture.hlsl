@@ -1,0 +1,199 @@
+// All drawing works on 8-bit sRGB-encoded values: that is what the desktop is composed in and what
+// the encoder must reproduce, so nothing here linearises the picture except HDR input.
+
+cbuffer Constants : register(b0) {
+    float4 gRect;    // quad in clip space: left, top, right, bottom
+    float4 gParams;  // pass specific
+    float4 gColor;
+    int4 gCrop;      // x, y, width, height of the used part of the source (upright pixels)
+    int4 gInfo;      // rotation (0..3 quarter turns), hdr flag, upright width, upright height
+};
+
+Texture2D gTex : register(t0);
+Texture2D gTex2 : register(t1);
+SamplerState gLinear : register(s0);
+
+struct VSOut {
+    float4 pos : SV_Position;
+    float2 uv : TEXCOORD0;
+};
+
+VSOut VS_Fullscreen(uint id : SV_VertexID) {
+    VSOut o;
+    o.uv = float2((id << 1) & 2, id & 2);
+    o.pos = float4(o.uv * float2(2, -2) + float2(-1, 1), 0, 1);
+    return o;
+}
+
+VSOut VS_Quad(uint id : SV_VertexID) {
+    VSOut o;
+    o.uv = float2(id & 1, id >> 1);
+    o.pos = float4(lerp(gRect.x, gRect.z, o.uv.x), lerp(gRect.y, gRect.w, o.uv.y), 0, 1);
+    return o;
+}
+
+float3 LinearToSrgb(float3 c) {
+    return c <= 0.0031308 ? c * 12.92 : 1.055 * pow(abs(c), 1.0 / 2.4) - 0.055;
+}
+
+// Reads one upright source pixel, undoing display rotation and mapping HDR to SDR.
+float4 Fetch(int2 p) {
+    p = clamp(p, int2(0, 0), gCrop.zw - 1) + gCrop.xy;
+    p = clamp(p, int2(0, 0), gInfo.zw - 1);
+    int2 raw = p;
+    if (gInfo.x == 1) raw = int2(p.y, gInfo.z - 1 - p.x);
+    else if (gInfo.x == 2) raw = gInfo.zw - 1 - p;
+    else if (gInfo.x == 3) raw = int2(gInfo.w - 1 - p.y, p.x);
+    float4 c = gTex.Load(int3(raw, 0));
+    // scRGB: 1.0 is 80 nits. SDR white maps to exactly 1.0, so SDR content is unchanged and
+    // only highlights brighter than SDR white clip.
+    if (gInfo.y != 0) c.rgb = LinearToSrgb(saturate(c.rgb * gParams.w));
+    return float4(c.rgb, 1);
+}
+
+float4 PS_Copy(VSOut i) : SV_Target {
+    return Fetch(int2(i.pos.xy) - int2(gParams.xy));
+}
+
+// Catmull-Rom kernel, widened when minifying so that downscaled text does not alias.
+float Cubic(float x) {
+    x = abs(x);
+    if (x < 1) return (1.5 * x - 2.5) * x * x + 1;
+    if (x < 2) return ((-0.5 * x + 2.5) * x - 4) * x + 2;
+    return 0;
+}
+
+// gParams: x = destination offset, y = source pixels per destination pixel
+float4 PS_ScaleH(VSOut i) : SV_Target {
+    float ratio = gParams.y;
+    float width = max(ratio, 1);
+    float center = (i.pos.x - gParams.x) * ratio - 0.5;
+    int first = int(floor(center - 2 * width)) + 1;
+    int last = int(floor(center + 2 * width));
+    float4 sum = 0;
+    float total = 0;
+    [loop] for (int x = first; x <= last; ++x) {
+        float w = Cubic((x - center) / width);
+        sum += Fetch(int2(x, int(i.pos.y))) * w;
+        total += w;
+    }
+    return sum / total;
+}
+
+// gCrop.w holds the height of the intermediate picture.
+float4 PS_ScaleV(VSOut i) : SV_Target {
+    float ratio = gParams.y;
+    float width = max(ratio, 1);
+    float center = (i.pos.y - gParams.x) * ratio - 0.5;
+    int first = int(floor(center - 2 * width)) + 1;
+    int last = int(floor(center + 2 * width));
+    int column = int(i.pos.x - gParams.z);
+    float4 sum = 0;
+    float total = 0;
+    [loop] for (int y = first; y <= last; ++y) {
+        float w = Cubic((y - center) / width);
+        sum += gTex.Load(int3(column, clamp(y, 0, gCrop.w - 1), 0)) * w;
+        total += w;
+    }
+    return float4(saturate(sum.rgb / total), 1);
+}
+
+// Premultiplied cursor image.
+float4 PS_CursorAlpha(VSOut i) : SV_Target {
+    return gTex.Sample(gLinear, i.uv);
+}
+
+// Cursor with inverting pixels: alpha 1 replaces the destination, alpha 0 XORs with it.
+float4 PS_CursorXor(VSOut i) : SV_Target {
+    uint w, h;
+    gTex.GetDimensions(w, h);
+    float4 c = gTex.Load(int3(min(int2(i.uv * float2(w, h)), int2(w, h) - 1), 0));
+    if (c.a > 0.5) return float4(c.rgb, 1);
+    float3 d = gTex2.Load(int3(int2(i.pos.xy), 0)).rgb;
+    uint3 x = uint3(d * 255 + 0.5) ^ uint3(c.rgb * 255 + 0.5);
+    return float4(x / 255.0, 1);
+}
+
+// gParams: x = radius px, y = inner radius px (0 = filled disc), z = half size of the quad px
+float4 PS_Circle(VSOut i) : SV_Target {
+    float d = length(i.uv * 2 - 1) * gParams.z;
+    float a = saturate(gParams.x - d + 0.5) * (gParams.y > 0 ? saturate(d - gParams.y + 0.5) : 1);
+    return float4(gColor.rgb * gColor.a * a, gColor.a * a);
+}
+
+// gParams: x,y = quad size px, z = corner radius px, w = 1 to mirror
+float4 PS_Webcam(VSOut i) : SV_Target {
+    float2 half_ = gParams.xy * 0.5;
+    float2 q = abs(i.uv * gParams.xy - half_) - half_ + gParams.z;
+    float a = saturate(gParams.z - length(max(q, 0)) + 0.5);
+    float2 uv = gColor.xy + float2(gParams.w > 0.5 ? 1 - i.uv.x : i.uv.x, i.uv.y) * gColor.zw;
+    return float4(gTex.Sample(gLinear, uv).rgb * a, a);
+}
+
+// BT.709 limited range
+static const float3 kLuma = float3(0.2126, 0.7152, 0.0722);
+// Rounds explicitly: the hardware conversion to 8 bits may be off by more than half a step.
+float EncodeY(float3 c) { return floor(16.5 + 219 * dot(c, kLuma)) / 255; }
+float2 EncodeUV(float3 c) {
+    float y = dot(c, kLuma);
+    return floor(128.5 + 224 * float2((c.b - y) / 1.8556, (c.r - y) / 1.5748)) / 255;
+}
+
+float3 Canvas(int2 p) {
+    uint w, h;
+    gTex.GetDimensions(w, h);
+    return gTex.Load(int3(clamp(p, int2(0, 0), int2(w, h) - 1), 0)).rgb;
+}
+
+float PS_Y(VSOut i) : SV_Target {
+    return EncodeY(gTex.Load(int3(int2(i.pos.xy), 0)).rgb);
+}
+
+// 4:2:0 with MPEG "left" chroma siting: centred on the even luma column, between the two rows.
+float2 Chroma420(float2 pos) {
+    int2 p = int2(pos) * 2;
+    float3 c = Canvas(p) * 2 + Canvas(p + int2(-1, 0)) + Canvas(p + int2(1, 0))
+             + Canvas(p + int2(0, 1)) * 2 + Canvas(p + int2(-1, 1)) + Canvas(p + int2(1, 1));
+    return EncodeUV(c / 8);
+}
+float2 PS_UV420(VSOut i) : SV_Target { return Chroma420(i.pos.xy); }
+
+struct Planes2 { float a : SV_Target0; float b : SV_Target1; };
+struct Planes3 { float a : SV_Target0; float b : SV_Target1; float c : SV_Target2; };
+
+Planes2 PS_U_V420(VSOut i) {
+    float2 uv = Chroma420(i.pos.xy);
+    Planes2 o;
+    o.a = uv.x;
+    o.b = uv.y;
+    return o;
+}
+
+Planes3 PS_Yuv444(VSOut i) {
+    float3 c = gTex.Load(int3(int2(i.pos.xy), 0)).rgb;
+    float2 uv = EncodeUV(c);
+    Planes3 o;
+    o.a = EncodeY(c);
+    o.b = uv.x;
+    o.c = uv.y;
+    return o;
+}
+
+Planes3 PS_Gbr(VSOut i) {
+    float3 c = gTex.Load(int3(int2(i.pos.xy), 0)).rgb;
+    Planes3 o;
+    o.a = c.g;
+    o.b = c.b;
+    o.c = c.r;
+    return o;
+}
+
+// 16 bilinear taps spread over the footprint of one preview pixel.
+float4 PS_Preview(VSOut i) : SV_Target {
+    float2 dx = ddx(i.uv), dy = ddy(i.uv);
+    float3 sum = 0;
+    [unroll] for (int y = 0; y < 4; ++y)
+        [unroll] for (int x = 0; x < 4; ++x)
+            sum += gTex.SampleLevel(gLinear, i.uv + dx * ((x + 0.5) / 4 - 0.5) + dy * ((y + 0.5) / 4 - 0.5), 0).rgb;
+    return float4(sum / 16, 1);
+}

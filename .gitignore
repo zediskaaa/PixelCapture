@@ -1,0 +1,10 @@
+/build/
+/dist/
+/vcpkg_installed/
+/test-output/
+*.user
+*.obj
+*.pdb
+*.ilk
+.vs/
+CMakeUserPresets.json

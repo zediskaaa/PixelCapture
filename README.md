@@ -1,0 +1,63 @@
+# PixelCapture
+
+A native screen recorder for Windows 10 and 11 that puts sharp text and even frame pacing first. Everything is captured, encoded and stored on your own computer: no account, no cloud, no telemetry.
+
+![PixelCapture recorder page](docs/images/recorder.png)
+
+## What it does
+
+- Records a display, a single window or a region at the original pixel resolution. 720p, 1080p, 1440p, 4K and custom sizes are optional.
+- Records at 24 to 240 FPS. 60 is the default, and the High performance preset uses 120.
+- Encodes H.264, HEVC and AV1 on the graphics card (NVENC, AMF, Quick Sync) or the CPU, with 4:2:0, 4:4:4 or RGB color.
+- Offers a True Lossless mode that is bit-exact.
+- Records system sound and microphone with separate volumes, meters, mute, noise reduction, and mixed or separate tracks.
+- Pauses and resumes, counts down, takes screenshots, and stops after a set time. A floating toolbar, a tray icon and global shortcuts control it.
+- Shows the pointer, a highlight, click marks and a webcam picture if you want them.
+- Always writes a crash-safe MKV first, then converts it to MP4 or MOV without re-encoding. After a crash or power cut it offers to repair the unfinished file.
+
+## Install
+
+Run `PixelCapture-1.0.0-setup.exe`. It does not need administrator rights and brings everything it needs. The installer is not code-signed, so Windows SmartScreen may show a warning.
+
+Requirements: Windows 10 version 1903 or newer, 64-bit, and a graphics card with Direct3D 11.
+
+## Default shortcuts
+
+| Action | Keys |
+| --- | --- |
+| Start or stop recording | Ctrl+Shift+F9 |
+| Pause or resume | Ctrl+Shift+F10 |
+| Take screenshot | Ctrl+Shift+F11 |
+| Mute or unmute microphone | Ctrl+Shift+F12 |
+
+You can change them in Settings.
+
+## Choosing a quality
+
+| Quality | H.264 on the graphics card | Use it for |
+| --- | --- | --- |
+| Standard | CQP 24 | Long recordings, small files |
+| High (default) | CQP 19 | Everyday use |
+| Ultra | CQP 15 | Fine detail, later editing |
+| Visually lossless | CQP 11 | Near-original pictures |
+| True lossless | RGB, CPU only | Exact pixels, very large files |
+
+For small colored text, choose the **Code and text** preset. It keeps full color detail (4:4:4), which most players support but many browsers and phones do not.
+
+## Known limits
+
+- Protected content (DRM video, windows that block capture) stays black. PixelCapture does not work around this.
+- On Windows 10, window recording uses Windows Graphics Capture, which draws a yellow border around the window and delivers at most about 60 new pictures per second. Display and region recording have neither limit.
+- A recording cannot contain more distinct pictures than the display shows. At 100 Hz, a 120 FPS file repeats some pictures, and PixelCapture tells you when recording begins.
+- HDR displays are converted to SDR with a notice. HDR files are not written.
+- Quality, speed and memory were measured on one computer with an AMD graphics unit. See [the test results](docs/TEST_RESULTS.md) for what was and was not tested.
+
+## Documentation
+
+- [Building and packaging](docs/BUILDING.md)
+- [How it works](docs/ARCHITECTURE.md)
+- [Test results](docs/TEST_RESULTS.md)
+
+## License
+
+GPL-3.0-or-later, see [LICENSE](LICENSE). The bundled libraries are listed in [THIRD_PARTY.md](THIRD_PARTY.md).

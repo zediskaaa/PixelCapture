@@ -1,0 +1,8 @@
+{
+  "cmake.useCMakePresets": "always",
+  "cmake.configureOnOpen": false,
+  "C_Cpp.default.cppStandard": "c++20",
+  "files.associations": { "*.hlsl": "hlsl" },
+  "files.exclude": { "vcpkg_installed": true },
+  "search.exclude": { "build": true, "dist": true, "vcpkg_installed": true }
+}

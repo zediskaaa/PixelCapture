@@ -1,0 +1,24 @@
+{
+  "$schema": "https://raw.githubusercontent.com/microsoft/vcpkg-tool/main/docs/vcpkg.schema.json",
+  "name": "pixelcapture",
+  "version": "1.0.0",
+  "description": "High-quality native Windows screen recorder",
+  "license": "GPL-3.0-or-later",
+  "supports": "windows & x64",
+  "builtin-baseline": "989f06315183e19eab89fec6727d81442cc5a413",
+  "dependencies": [
+    {
+      "name": "qtbase",
+      "default-features": false,
+      "features": [ "freetype", "gui", "harfbuzz", "jpeg", "png", "thread", "widgets", "windeployqt" ]
+    },
+    {
+      "name": "ffmpeg",
+      "default-features": false,
+      "features": [
+        "amf", "avcodec", "avfilter", "avformat", "dav1d", "ffmpeg", "ffprobe", "gpl", "nvcodec",
+        "qsv", "svt-av1", "swresample", "swscale", "x264", "x265", "zlib"
+      ]
+    }
+  ]
+}

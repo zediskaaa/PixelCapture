@@ -1,0 +1,97 @@
+#pragma once
+
+#include "Controller.h"
+
+#include <QLabel>
+#include <QPointer>
+#include <QToolButton>
+#include <QWidget>
+
+// Keeps a window out of every screen capture, including ours. Windows 10 2004 or newer.
+void excludeFromCapture(QWidget* window, bool exclude);
+
+// Small always-on-top bar shown while recording.
+class FloatingToolbar : public QWidget {
+    Q_OBJECT
+public:
+    explicit FloatingToolbar(Controller& controller);
+    void showAtSavedPosition();
+
+protected:
+    void paintEvent(QPaintEvent*) override;
+    void mousePressEvent(QMouseEvent*) override;
+    void mouseMoveEvent(QMouseEvent*) override;
+    void mouseReleaseEvent(QMouseEvent*) override;
+
+private:
+    void refresh();
+    Controller& controller_;
+    QLabel* clock_;
+    QToolButton *pause_, *mute_;
+    QTimer timer_;
+    QPoint grab_;
+};
+
+// Warning shown while recording. Unlike a Windows notification it does not end up in the video.
+class RecordingNotice : public QWidget {
+    Q_OBJECT
+public:
+    RecordingNotice();
+    void present(const QString& text);
+
+protected:
+    void paintEvent(QPaintEvent*) override;
+    void mousePressEvent(QMouseEvent*) override { hide(); }
+
+private:
+    QLabel* text_;
+    QTimer timer_;
+};
+
+// Outline just outside the recorded region.
+class RegionFrame : public QWidget {
+    Q_OBJECT
+public:
+    RegionFrame();
+    void surround(const QRect& physical);
+    void setPaused(bool paused);
+
+protected:
+    void paintEvent(QPaintEvent*) override;
+
+private:
+    bool paused_ = false;
+};
+
+// Large number in the middle of the recorded display.
+class CountdownOverlay : public QWidget {
+    Q_OBJECT
+public:
+    CountdownOverlay();
+    void showNumber(int n, const QRect& physicalDisplay);
+
+protected:
+    void paintEvent(QPaintEvent*) override;
+
+private:
+    int number_ = 0;
+};
+
+// Covers all displays and lets the user drag out a region in physical pixels.
+class RegionSelector : public QObject {
+    Q_OBJECT
+public:
+    explicit RegionSelector(QObject* parent = nullptr);
+    ~RegionSelector() override;
+    void begin();
+
+Q_SIGNALS:
+    // `region` is relative to the display and in physical pixels.
+    void selected(const QString& display, const QRect& region);
+    void cancelled();
+
+private:
+    class Pane;
+    void finish(Pane* pane, bool accept);
+    QVector<Pane*> panes_;
+};

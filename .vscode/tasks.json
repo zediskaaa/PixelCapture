@@ -1,0 +1,12 @@
+{
+  "version": "2.0.0",
+  "options": { "shell": { "executable": "powershell.exe", "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command"] } },
+  "tasks": [
+    { "label": "Setup dependencies", "type": "shell", "command": "scripts/setup.ps1", "problemMatcher": [] },
+    { "label": "Build debug", "type": "shell", "command": "scripts/build.ps1 -Config debug", "group": "build", "problemMatcher": "$msCompile" },
+    { "label": "Build release", "type": "shell", "command": "scripts/build.ps1 -Config release", "group": { "kind": "build", "isDefault": true }, "problemMatcher": "$msCompile" },
+    { "label": "Run unit tests", "type": "shell", "command": "scripts/build.ps1 -Config release -Test", "group": { "kind": "test", "isDefault": true }, "problemMatcher": "$msCompile" },
+    { "label": "Run live recording tests", "type": "shell", "command": "scripts/live-tests.ps1", "problemMatcher": [] },
+    { "label": "Build installer", "type": "shell", "command": "scripts/package.ps1", "problemMatcher": [] }
+  ]
+}
